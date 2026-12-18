@@ -51,7 +51,7 @@ jobs:
           source build/envsetup.sh
           lunch twrp_CPH2269-eng
           mkdir -p out/target/product/CPH2269/recovery/root/system/etc
-          rsync -a --exclude=vendor --exclude=system/lib64/ --exclude=system/lib/ device/oppo/CPH2269/recovery/root/ out/target/product/CPH2269/recovery/root/ || true
+          rsync -a --exclude=/vendor --exclude=system/lib64/ --exclude=system/lib/ device/oppo/CPH2269/recovery/root/ out/target/product/CPH2269/recovery/root/ || true
           ls -la out/target/product/CPH2269/recovery/root/ || true
           mka recoveryimage -j"$(nproc --all)"
           ls -lh out/target/product/CPH2269/recovery.img
