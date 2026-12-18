@@ -16,7 +16,7 @@ Fixes live in `patches/apply-cph2269-fixes.sh`, applied by
 - Dynamic partitions: `recovery.fstab` rewritten in fs_mgr format;
   logical `system`(/system_root), `vendor`, `product`, `my_product`,
   `my_odm`(/odm) get `ro,barrier=1` + `wait,logical,first_stage_mount`
-  (ext4 stock, erofs fallback lines); partition list now includes
+  (ext4 stock, erofs fallback lines); BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST stays system/vendor/product only (AOSP rejects my_product/my_odm there); Oppo partitions are handled via fstab/twrp.flags only, not
   `my_product my_odm`.
 - Data / FBE v2: `/data` f2fs with
   `fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized`,
