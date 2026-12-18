@@ -1,6 +1,13 @@
 name: Build TWRP CPH2269
 on:
   workflow_dispatch:
+    inputs:
+      stage:
+        description: 1 safe menu, 2 brightness, 3 erofs mount, 4 vendor HALs, 5 decrypt
+        required: true
+        default: 1
+        type: choice
+        options: [1, 2, 3, 4, 5]
 permissions:
   contents: read
 jobs:
@@ -11,6 +18,7 @@ jobs:
       USE_CCACHE: '1'
       CCACHE_EXEC: /usr/bin/ccache
       CCACHE_DIR: /home/runner/.cache/ccache
+      CPH2269_STAGE: ${{ inputs.stage }}
     steps:
       - name: Checkout device tree repository
         uses: actions/checkout@v4
@@ -88,7 +96,7 @@ jobs:
       - name: Upload recovery image
         uses: actions/upload-artifact@v4
         with:
-          name: twrp-CPH2269-recovery
+          name: twrp-CPH2269-recovery-stage${{ inputs.stage }}
           path: |
             twrp/out/target/product/CPH2269/recovery.img
             twrp/out/target/product/CPH2269/recovery.img.sha256
