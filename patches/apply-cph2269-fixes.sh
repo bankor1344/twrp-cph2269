@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..6, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..7, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -210,6 +210,46 @@ on init
     mkdir /data/misc/gatekeeper 0770 root root
 EOF
   fi
+fi
+
+# --- Stage 7: HAL relocation out of /vendor (2026-12-19) ---------------
+# Stage 6 device test: system/product/odm/my_product/metadata/cache
+# mount (fsflags=ro works), but vendor_root failed "Block device
+# required" - TWRP prepares logical partitions by mountpoint name,
+# so vendor must mount at /vendor. Metadata decrypt still produced
+# block device 'error' with every HAL service running: TWRP replaces
+# the /vendor -> system/vendor symlink with its mountpoint folder,
+# so /vendor/app/mcRegistry trustlets and the vendor VINTF manifest
+# vanish before keymaster opens its TEE session for the metadata key.
+# Fix: vendor back to /vendor (fsflags=ro kept), and every HAL path
+# the decrypt chain needs moves under /system/vendor, which no
+# mountpoint covers. VINTF manifest also copied to system/etc/vintf
+# where hwservicemanager always reads it.
+if [ "$STAGE" -ge 7 ]; then
+  python3 - "$FSTAB" "$INIT" <<'PYEOF'
+import re, sys
+fstab, init = sys.argv[1], sys.argv[2]
+out = []
+for line in open(fstab).read().splitlines():
+    line = re.sub(r'^/vendor_root(\s+ext4\s+vendor\s+flags=)', r'/vendor\1', line)
+    out.append(line)
+open(fstab, 'w').write('\n'.join(out) + '\n')
+txt = open(init).read()
+txt = txt.replace('/vendor/bin/mcDriverDaemon', '/system/vendor/bin/mcDriverDaemon')
+txt = txt.replace('/vendor/app/mcRegistry/', '/system/vendor/app/mcRegistry/')
+txt = txt.replace('/vendor/bin/hw/android.hardware.gatekeeper@1.0-service',
+                  '/system/vendor/bin/hw/android.hardware.gatekeeper@1.0-service')
+open(init, 'w').write(txt)
+print('stage7: vendor at /vendor, HAL paths under /system/vendor')
+PYEOF
+  mkdir -p "$ROOT/system/etc/vintf"
+  cp -f "$ROOT/system/vendor/etc/vintf/manifest.xml" \
+        "$ROOT/system/etc/vintf/manifest.xml"
+  for f in "$ROOT/system/vendor/bin/mcDriverDaemon" \
+           "$ROOT/system/vendor/etc/vintf/manifest.xml" \
+           "$ROOT/system/etc/vintf/manifest.xml"; do
+    [ -f "$f" ] || { echo "ERROR: stage 7 needs $f" >&2; exit 1; }
+  done
 fi
 
 echo "CPH2269 stage $STAGE: done"

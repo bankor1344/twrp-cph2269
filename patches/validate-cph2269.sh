@@ -12,8 +12,8 @@ set -euo pipefail
 DT="${1:-twrp/device/oppo/CPH2269}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..6, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..7, got '$STAGE'" >&2; exit 1 ;;
 esac
 fail() { echo "VALIDATION FAILED (stage $STAGE): $*" >&2; exit 1; }
 
@@ -47,13 +47,26 @@ if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
     grep -qE '^/persist[[:space:]]+emmc[[:space:]]' "$DT/recovery.fstab" || fail "stage 5 /persist must be emmc image (init mounts it, EBUSY otherwise)"
   fi
   if [ "$STAGE" -ge 6 ]; then
-    grep -qE '^/vendor_root[[:space:]]+ext4[[:space:]]+vendor[[:space:]]+flags=.*logical.*fsflags=ro' "$DT/recovery.fstab" || fail "stage 6 needs ext4 /vendor_root logical fsflags=ro"
     grep -qE '^/persist[[:space:]]+emmc[[:space:]]' "$DT/recovery.fstab" || fail "stage 6 /persist must be emmc image"
     # every logical line read-only (GUI rw mount = Invalid argument)
     if grep -E 'flags=.*logical' "$DT/recovery.fstab" | grep -qv 'fsflags=ro'; then
       fail "stage 6 logical line without fsflags=ro"
     fi
     grep -q 'cph2269-stage6-gatekeeper-dir' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 6 needs gatekeeper dir mkdir"
+  fi
+  if [ "$STAGE" -eq 6 ]; then
+    grep -qE '^/vendor_root[[:space:]]+ext4[[:space:]]+vendor[[:space:]]+flags=.*logical.*fsflags=ro' "$DT/recovery.fstab" || fail "stage 6 needs ext4 /vendor_root logical fsflags=ro"
+  fi
+  if [ "$STAGE" -ge 7 ]; then
+    # TWRP prepares logical partitions by mountpoint name: vendor
+    # must be /vendor; HAL paths live under /system/vendor instead.
+    grep -qE '^/vendor[[:space:]]+ext4[[:space:]]+vendor[[:space:]]+flags=.*logical.*fsflags=ro' "$DT/recovery.fstab" || fail "stage 7 needs ext4 /vendor logical fsflags=ro"
+    grep -q '/system/vendor/bin/mcDriverDaemon' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 7 mobicore path"
+    grep -q '/system/vendor/app/mcRegistry/' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 7 mcRegistry path"
+    if grep -qE 'service .* /vendor/' "$DT/recovery/root/init.recovery.mt6765.rc"; then
+      fail "stage 7 service still points at /vendor"
+    fi
+    [ -f "$DT/recovery/root/system/etc/vintf/manifest.xml" ] || fail "stage 7 needs system VINTF manifest"
   fi
 else
   grep -qE '^/vendor[[:space:]]+erofs[[:space:]]+vendor[[:space:]]+flags=.*logical' "$DT/recovery.fstab" || fail "stage 3-4 needs erofs /vendor logical"
