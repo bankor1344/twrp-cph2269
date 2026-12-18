@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       stage:
-        description: 1 safe menu, 2 brightness, 3 erofs mount, 4 vendor HALs, 5 decrypt
+        description: 1 safe menu, 2 brightness, 3 erofs mount, 4 vendor HALs, 5 ext4 revert + decrypt chain
         required: true
         default: 1
         type: choice
@@ -74,7 +74,7 @@ jobs:
           source build/envsetup.sh
           lunch twrp_CPH2269-eng
           mkdir -p out/target/product/CPH2269/recovery/root/system/vendor
-          rsync -a --exclude=/vendor --exclude=system/lib64/ --exclude=system/lib/ device/oppo/CPH2269/recovery/root/ out/target/product/CPH2269/recovery/root/ || true
+          rsync -a --exclude=/vendor device/oppo/CPH2269/recovery/root/ out/target/product/CPH2269/recovery/root/ || true
           rm -rf out/target/product/CPH2269/recovery/root/vendor
           ln -s system/vendor out/target/product/CPH2269/recovery/root/vendor
           ls -la out/target/product/CPH2269/recovery/root/
