@@ -1,42 +1,74 @@
 #!/usr/bin/env bash
-# Fast local validation before a full TWRP build. Catches the errors
-# that previously only surfaced after 8-31 minutes of CI:
-# invalid BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST names and the
-# ramdisk rsync vendor-symlink conflict.
+# Fast, stage-aware validation. Run before the expensive repo sync/build
+# (workflow does this on a throwaway extraction) and again on the real
+# device tree after apply-cph2269-fixes.sh.
+#
+# The point is the splash-hang regression: stages below 5 must contain
+# nothing that forces a mount/decrypt during TWRP startup, and stage 1
+# must be the build #6 tree (no crypto flags, no vendor HAL blobs, no
+# twrp.flags, original TWRP-format fstab).
 set -euo pipefail
+
 DT="${1:-twrp/device/oppo/CPH2269}"
-bash -n patches/apply-cph2269-fixes.sh
-grep -q 'TW_BRIGHTNESS_PATH := "/sys/class/leds/lcd-backlight/brightness"' "$DT/BoardConfig.mk"
-grep -q 'TW_MAX_BRIGHTNESS := 2047' "$DT/BoardConfig.mk"
-grep -q 'TW_DEFAULT_BRIGHTNESS := 1024' "$DT/BoardConfig.mk"
-LIST=$(grep '^BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST' "$DT/BoardConfig.mk" | tail -n 1 | cut -d= -f2)
-for p in $LIST; do
-  case "$p" in
-    system|vendor|product|system_ext|odm) ;;
-    *) echo "BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST contains invalid partition name $p"; exit 1 ;;
-  esac
-done
-echo "dynamic partition list OK:$LIST"
-grep -q 'wait,logical,first_stage_mount' "$DT/recovery.fstab"
-grep -q 'metadata_encryption=aes-256-xts' "$DT/recovery.fstab"
-grep -q 'fileencryption=aes-256-xts:aes-256-cts:v2' "$DT/recovery.fstab"
-grep -q '/mnt/vendor/persist' "$DT/recovery.fstab"
-if grep -qE '^/persist[[:space:]]' "$DT/recovery.fstab"; then echo 'stale /persist entry'; exit 1; fi
-test -L "$DT/recovery/root/vendor"
-test "$(readlink "$DT/recovery/root/vendor")" = 'system/vendor'
-test -f "$DT/recovery/root/system/vendor/bin/mcDriverDaemon"
-test -f "$DT/recovery/root/system/vendor/bin/hw/android.hardware.gatekeeper@1.0-service"
-test -d "$DT/recovery/root/system/vendor/app/mcRegistry"
-# Simulate AOSP ramdisk staging: root/vendor is a symlink to
-# system/vendor, recovery/root/vendor must already be that symlink
-# (health vintf manifest installs through it), then rsync root->recovery.
-TMP=$(mktemp -d)
-mkdir -p "$TMP/root/system/vendor" "$TMP/recovery/root/system/vendor/etc/vintf/manifest"
-ln -s system/vendor "$TMP/root/vendor"
-ln -s system/vendor "$TMP/recovery/root/vendor"
-touch "$TMP/recovery/root/vendor/etc/vintf/manifest/android.hardware.health.xml"
-rsync -a "$TMP/root/" "$TMP/recovery/root/"
-test -L "$TMP/recovery/root/vendor"
-test -f "$TMP/recovery/root/system/vendor/etc/vintf/manifest/android.hardware.health.xml"
-rm -rf "$TMP"
-test -s "$DT/prebuilt/dtb.img"; test -s "$DT/prebuilt/dtb.dtb"; cmp "$DT/prebuilt/dtb.img" "$DT/prebuilt/dtb.dtb"; ls -lh "$DT/prebuilt/dtb.img" "$DT/prebuilt/dtb.dtb"; echo 'CPH2269 validation OK'
+STAGE="${CPH2269_STAGE:-1}"
+case "$STAGE" in
+  1|2|3|4|5) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..5, got '$STAGE'" >&2; exit 1 ;;
+esac
+fail() { echo "VALIDATION FAILED (stage $STAGE): $*" >&2; exit 1; }
+
+bash -n patches/apply-cph2269-fixes.sh || fail "apply script syntax"
+bash -n patches/validate-cph2269.sh || fail "validate script syntax"
+[ -f "$DT/BoardConfig.mk" ] || fail "missing BoardConfig.mk"
+[ -f "$DT/recovery.fstab" ] || fail "missing recovery.fstab"
+[ -f "$DT/prebuilt/dtb.img" ] || fail "missing prebuilt/dtb.img"
+[ -f "$DT/recovery/root/init.recovery.mt6765.rc" ] || fail "missing init rc"
+grep -q 'TW_BRIGHTNESS_PATH' "$DT/BoardConfig.mk" || fail "no TW_BRIGHTNESS_PATH"
+grep -q '^/data[[:space:]]' "$DT/recovery.fstab" || fail "no /data in fstab"
+grep -q 'md_udc' "$DT/recovery.fstab" || fail "metadata partition is md_udc, not in fstab"
+# fstab must stay in TWRP format at every stage (build #11 rewrote it).
+if grep -q 'first_stage_mount' "$DT/recovery.fstab"; then
+  fail "recovery.fstab rewritten to fs_mgr format"
+fi
+
+if [ "$STAGE" -lt 2 ]; then
+  grep -q 'TW_MAX_BRIGHTNESS' "$DT/BoardConfig.mk" && fail "stage 1 must not add TW_MAX_BRIGHTNESS"
+  grep -q 'cph2269-stage2' "$DT/recovery/root/init.recovery.mt6765.rc" && fail "stage 1 init changed"
+else
+  grep -q 'TW_MAX_BRIGHTNESS := 2047' "$DT/BoardConfig.mk" || fail "stage >=2 needs TW_MAX_BRIGHTNESS"
+fi
+
+if [ "$STAGE" -lt 3 ]; then
+  grep -qE '^\S+[[:space:]]+erofs[[:space:]]+\S+[[:space:]]+flags=.*logical' "$DT/recovery.fstab" && fail "stage <3 must not switch logical partitions to erofs"
+else
+  grep -qE '^/vendor[[:space:]]+erofs[[:space:]]+vendor[[:space:]]+flags=.*logical' "$DT/recovery.fstab" || fail "stage >=3 needs erofs /vendor logical"
+  grep -qE '^\S+[[:space:]]+ext4[[:space:]]+\S+[[:space:]]+flags=.*logical' "$DT/recovery.fstab" && fail "stage >=3 still has ext4 logical lines"
+fi
+
+if [ "$STAGE" -lt 4 ]; then
+  [ ! -e "$DT/recovery/root/vendor" ] || fail "stage <4 must not ship recovery/root/vendor"
+  [ ! -e "$DT/recovery/root/system/vendor" ] || fail "stage <4 must not ship system/vendor HAL blobs"
+else
+  [ -L "$DT/recovery/root/vendor" ] || fail "stage >=4 vendor must be the AOSP symlink"
+  [ "$(readlink "$DT/recovery/root/vendor")" = "system/vendor" ] || fail "vendor symlink target"
+  [ -f "$DT/recovery/root/system/vendor/bin/mcDriverDaemon" ] || fail "missing mcDriverDaemon"
+  [ -f "$DT/recovery/root/system/vendor/bin/hw/android.hardware.gatekeeper@1.0-service" ] || fail "missing gatekeeper HAL"
+fi
+
+if [ "$STAGE" -lt 5 ]; then
+  [ ! -e "$DT/recovery/root/system/etc/twrp.flags" ] || fail "stage <5 must not ship twrp.flags (mounttodecrypt)"
+  grep -rq 'mounttodecrypt' "$DT/recovery/root" && fail "stage <5 contains mounttodecrypt"
+  grep -q 'TW_INCLUDE_CRYPTO' "$DT/BoardConfig.mk" && fail "stage <5 must not enable crypto (decrypt at startup)"
+else
+  grep -q 'mounttodecrypt' "$DT/recovery/root/system/etc/twrp.flags" || fail "stage 5 needs mounttodecrypt"
+  grep -q 'TW_INCLUDE_FBE_METADATA_DECRYPT := true' "$DT/BoardConfig.mk" || fail "stage 5 needs FBE metadata decrypt"
+  LIST=$(grep '^BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST' "$DT/BoardConfig.mk" | tail -n 1 | cut -d= -f2)
+  for p in $LIST; do
+    case "$p" in
+      system|vendor|product|system_ext|odm) ;;
+      *) fail "BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST invalid name: $p" ;;
+    esac
+  done
+fi
+
+echo "CPH2269 stage $STAGE validation OK: $DT"
