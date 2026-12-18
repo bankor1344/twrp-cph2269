@@ -48,7 +48,15 @@ jobs:
           cp -a "$SRC"/. twrp/device/oppo/CPH2269/
           if [ -d /tmp/device-tree/vendor ]; then mkdir -p twrp/vendor && cp -a /tmp/device-tree/vendor/. twrp/vendor/; fi
           ls -la twrp/device/oppo/CPH2269
+          ls -lh twrp/device/oppo/CPH2269/prebuilt/
           cat twrp/device/oppo/CPH2269/BoardConfig.mk || true
+      - name: Fix prebuilt DTB for mkbootimg
+        run: |
+          test -s twrp/device/oppo/CPH2269/prebuilt/dtb.img
+          ls -lh twrp/device/oppo/CPH2269/prebuilt/dtb.img twrp/device/oppo/CPH2269/prebuilt/dtbo.img
+          cp -a twrp/device/oppo/CPH2269/prebuilt/dtb.img twrp/device/oppo/CPH2269/prebuilt/dtb.dtb
+          printf '\n# Use the prebuilt DT table image directly; BOARD_PREBUILT_DTBIMAGE_DIR only concatenates *.dtb and generated an empty dtb.img\nBOARD_INCLUDE_DTB_IN_BOOTIMG := false\nBOARD_MKBOOTIMG_ARGS += --dtb device/oppo/CPH2269/prebuilt/dtb.img\n' >> twrp/device/oppo/CPH2269/BoardConfig.mk
+          grep -n -E 'DTB|MKBOOTIMG' twrp/device/oppo/CPH2269/BoardConfig.mk
       - name: Fix recovery ramdisk vendor symlink conflict
         run: |
           grep -n "rsync -a" twrp/build/make/core/Makefile || true
