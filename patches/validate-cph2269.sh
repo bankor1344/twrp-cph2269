@@ -39,4 +39,4 @@ rsync -a "$TMP/root/" "$TMP/recovery/root/"
 test -L "$TMP/recovery/root/vendor"
 test -f "$TMP/recovery/root/system/vendor/etc/vintf/manifest/android.hardware.health.xml"
 rm -rf "$TMP"
-echo 'CPH2269 validation OK'
+test -s "$DT/prebuilt/dtb.img"; test -s "$DT/prebuilt/dtb.dtb"; cmp "$DT/prebuilt/dtb.img" "$DT/prebuilt/dtb.dtb"; ls -lh "$DT/prebuilt/dtb.img" "$DT/prebuilt/dtb.dtb"; echo 'CPH2269 validation OK'
