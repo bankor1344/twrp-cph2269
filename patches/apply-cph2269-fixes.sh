@@ -43,6 +43,9 @@ for f in "$BOARD" "$FSTAB" "$INIT" "$DEVICE_DIR/prebuilt/dtb.img"; do
   [ -f "$f" ] || { echo "ERROR: missing $f" >&2; exit 1; }
 done
 echo "CPH2269 stage $STAGE: applying to $DEVICE_DIR"
+# Build-required at every stage: mkbootimg needs a non-empty DTB
+# (run #13 failed: ValueError: DTB image must not be empty).
+cp -f "$DEVICE_DIR/prebuilt/dtb.img" "$DEVICE_DIR/prebuilt/dtb.dtb"
 
 # Stages 1-3 must not ship the vendor HAL blobs (build #6 excluded them;
 # missing HALs fail fast to the menu, broken HALs hang on the splash).
