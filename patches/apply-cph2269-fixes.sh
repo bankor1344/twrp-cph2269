@@ -86,7 +86,7 @@ for line in open(path).read().splitlines():
         line = m.group(1) + m.group(2) + 'erofs' + m.group(3)
         changed.append(m.group(1))
     out.append(line)
-if not changed:
+if not changed and not any(chr(101)+"rofs" in l and "logical" in l for l in out):
     sys.exit('ERROR: no logical ext4 lines found in recovery.fstab')
 open(path, 'w').write('\n'.join(out) + '\n')
 print('logical partitions now erofs:', ', '.join(changed))
