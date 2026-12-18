@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..5, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..6, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -167,6 +167,47 @@ PYEOF
 # cph2269-stage5-gatekeeperd (stock service, was missing)
 service gatekeeperd /system/bin/gatekeeperd /data/misc/gatekeeper
     seclabel u:r:recovery:s0
+EOF
+  fi
+fi
+
+# --- Stage 6: ro logical mounts + vendor mountpoint (2026-12-19) ------
+# Stage 5 device test over ADB (Windows adb server via Tailscale):
+#  * mount -t ext4 -o ro /dev/block/dm-1 works, contents readable.
+#    GUI mount still "Invalid argument": TWRP mounts logical rw, OEM
+#    logical ext4 (shared_blocks/verity) refuses rw with EINVAL.
+#    Fix: fsflags=ro on every logical partition.
+#  * keymaster/gatekeeper/mobicore/cryptoeng all running in stage 5,
+#    but /vendor in the ramdisk became an EMPTY directory: TWRP
+#    replaced the vendor -> system/vendor symlink with its mountpoint
+#    folder, hiding manifest + HAL blobs under /vendor. Metadata
+#    decrypt still produced block device 'error'.
+#    Fix: mount the vendor partition at /vendor_root so /vendor stays
+#    the symlink to the ramdisk HAL blobs.
+#  * gatekeeperd was restarting: /data/misc/gatekeeper did not exist.
+#    Creating it manually made gatekeeperd stay running.
+#    Fix: mkdir it in init before services start.
+if [ "$STAGE" -ge 6 ]; then
+  python3 - "$FSTAB" <<'PYEOF'
+import re, sys
+path = sys.argv[1]
+out = []
+for line in open(path).read().splitlines():
+    if 'logical' in line and 'flags=' in line and 'fsflags=ro' not in line:
+        line = line.rstrip() + ';fsflags=ro'
+    # vendor partition mounts at /vendor_root, /vendor stays symlink
+    line = re.sub(r'^/vendor(\s+ext4\s+vendor\s+flags=)', r'/vendor_root\1', line)
+    out.append(line)
+open(path, 'w').write('\n'.join(out) + '\n')
+print('stage6: logical fsflags=ro, vendor at /vendor_root')
+PYEOF
+  if ! grep -q 'cph2269-stage6-gatekeeper-dir' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
+
+# cph2269-stage6-gatekeeper-dir
+on init
+    mkdir /data/misc 0771 root root
+    mkdir /data/misc/gatekeeper 0770 root root
 EOF
   fi
 fi

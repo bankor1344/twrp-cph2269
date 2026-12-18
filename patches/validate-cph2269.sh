@@ -12,8 +12,8 @@ set -euo pipefail
 DT="${1:-twrp/device/oppo/CPH2269}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..5, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..6, got '$STAGE'" >&2; exit 1 ;;
 esac
 fail() { echo "VALIDATION FAILED (stage $STAGE): $*" >&2; exit 1; }
 
@@ -42,9 +42,18 @@ if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
   # Stage 5 reverts stage 3: stock kernel has no erofs, stock fstabs
   # list every logical partition ext4 (build #17 Invalid argument).
   grep -qE '^\S+[[:space:]]+erofs[[:space:]]+\S+[[:space:]]+flags=.*logical' "$DT/recovery.fstab" && fail "stage $STAGE must not have erofs logical lines (kernel: CONFIG_EROFS_FS not set)"
-  if [ "$STAGE" -ge 5 ]; then
+  if [ "$STAGE" -eq 5 ]; then
     grep -qE '^/vendor[[:space:]]+ext4[[:space:]]+vendor[[:space:]]+flags=.*logical' "$DT/recovery.fstab" || fail "stage 5 needs ext4 /vendor logical"
     grep -qE '^/persist[[:space:]]+emmc[[:space:]]' "$DT/recovery.fstab" || fail "stage 5 /persist must be emmc image (init mounts it, EBUSY otherwise)"
+  fi
+  if [ "$STAGE" -ge 6 ]; then
+    grep -qE '^/vendor_root[[:space:]]+ext4[[:space:]]+vendor[[:space:]]+flags=.*logical.*fsflags=ro' "$DT/recovery.fstab" || fail "stage 6 needs ext4 /vendor_root logical fsflags=ro"
+    grep -qE '^/persist[[:space:]]+emmc[[:space:]]' "$DT/recovery.fstab" || fail "stage 6 /persist must be emmc image"
+    # every logical line read-only (GUI rw mount = Invalid argument)
+    if grep -E 'flags=.*logical' "$DT/recovery.fstab" | grep -qv 'fsflags=ro'; then
+      fail "stage 6 logical line without fsflags=ro"
+    fi
+    grep -q 'cph2269-stage6-gatekeeper-dir' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 6 needs gatekeeper dir mkdir"
   fi
 else
   grep -qE '^/vendor[[:space:]]+erofs[[:space:]]+vendor[[:space:]]+flags=.*logical' "$DT/recovery.fstab" || fail "stage 3-4 needs erofs /vendor logical"
