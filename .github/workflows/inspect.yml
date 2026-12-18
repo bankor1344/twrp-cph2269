@@ -9,15 +9,19 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - name: Dump tree text files
+      - name: Check kernel features
         run: |
-          ls -la
-          unzip -l twrp-device-tree-CPH2269.zip
-          mkdir -p dt && unzip -o twrp-device-tree-CPH2269.zip -d dt
+          mkdir -p dt && unzip -o twrp-device-tree-CPH2269.zip -d dt >/dev/null
+          K=dt/CPH2269/prebuilt/kernel
+          file "$K"; ls -lh dt/CPH2269/prebuilt/
           {
-            echo '## Files'
+            echo '## Kernel'
             echo '```'
-            find dt -type f | sort
+            file "$K"
+            strings "$K" | grep -iE 'Linux version|erofs|f2fs|inlinecrypt|metadata_encryption' | head -n 80 || true
+            echo '--- decompressed attempt ---'
+            (gzip -dc "$K" 2>/dev/null || zcat "$K" 2>/dev/null || cat "$K") > /tmp/kernel.bin || true
+            file /tmp/kernel.bin; ls -lh /tmp/kernel.bin
+            strings /tmp/kernel.bin | grep -iE 'Linux version|erofs|CONFIG_EROFS|fscrypt|inlinecrypt' | head -n 120 || true
             echo '```'
-            for f in $(find dt -type f \( -name '*.mk' -o -name '*.fstab' -o -name 'fstab.*' -o -name '*.prop' -o -name '*.rc' \) | sort); do echo "## $f"; echo '```'; cat "$f"; echo '```'; done
           } >> "$GITHUB_STEP_SUMMARY"
