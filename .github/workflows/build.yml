@@ -55,7 +55,8 @@ jobs:
           test -s twrp/device/oppo/CPH2269/prebuilt/dtb.img
           ls -lh twrp/device/oppo/CPH2269/prebuilt/dtb.img twrp/device/oppo/CPH2269/prebuilt/dtbo.img
           cp -a twrp/device/oppo/CPH2269/prebuilt/dtb.img twrp/device/oppo/CPH2269/prebuilt/dtb.dtb
-          printf '\n# Use the prebuilt DT table image directly; BOARD_PREBUILT_DTBIMAGE_DIR only concatenates *.dtb and generated an empty dtb.img\nBOARD_INCLUDE_DTB_IN_BOOTIMG := false\nBOARD_MKBOOTIMG_ARGS += --dtb device/oppo/CPH2269/prebuilt/dtb.img\n' >> twrp/device/oppo/CPH2269/BoardConfig.mk
+          printf '\n# BOARD_PREBUILT_DTBIMAGE_DIR concatenates *.dtb into out dtb.img; the prebuilt DT table is dtb.img, so also provide it as dtb.dtb and keep INCLUDE true (required with PREBUILT_DTBIMAGE_DIR)\nBOARD_PREBUILT_DTBIMAGE_DIR := $(DEVICE_PATH)/prebuilt\nBOARD_INCLUDE_DTB_IN_BOOTIMG := true\n' >> twrp/device/oppo/CPH2269/BoardConfig.mk
+          ls -lh twrp/device/oppo/CPH2269/prebuilt/*.dtb
           grep -n -E 'DTB|MKBOOTIMG' twrp/device/oppo/CPH2269/BoardConfig.mk
       - name: Fix recovery ramdisk vendor symlink conflict
         run: |
@@ -70,7 +71,7 @@ jobs:
           source build/envsetup.sh
           lunch twrp_CPH2269-eng
           mka recoveryimage -j"$(nproc --all)"
-          ls -lh out/target/product/CPH2269/recovery.img
+          ls -lh out/target/product/CPH2269/recovery.img out/target/product/CPH2269/dtb.img
       - name: Upload recovery image
         uses: actions/upload-artifact@v4
         with:
