@@ -118,25 +118,57 @@ EOF
   fi
 fi
 
-# --- Stage 5: decrypt (crypto flags + mount vendor before decrypt) ------
+# --- Stage 5: ext4 revert + complete decrypt chain (2026-12-19) -------
+# Stage 4 test (build #17): menu/brightness/SD ok, but every logical
+# mount failed "Invalid argument", decrypt password always failed,
+# /persist EBUSY, no MTP. Root causes found offline:
+#  * Stock kernel has NO erofs (# CONFIG_EROFS_FS is not set) and every
+#    stock fstab (recovery + boot) lists the logical partitions ext4.
+#    Stage 3's ext4->erofs conversion is therefore wrong; revert it.
+#  * keymaster-4-0 could not start: libkeymaster4.so (and its
+#    libpuresoftkeymasterdevice.so) never made it into the tree, and
+#    gatekeeperd + libgatekeeper_aidl.so were missing too. Those four
+#    stock blobs must be added under recovery/root/system/{bin,lib64}
+#    (see stage5/blobs in the handoff); fail the build if absent.
+#  * init already mounts persist at /mnt/vendor/persist for the
+#    Trustonic mcRegistry, so TWRP mounting /persist again gets EBUSY.
+#    Make /persist an emmc image entry (backup/flash, no mount).
+#  * No twrp.flags / mounttodecrypt yet: mounting the vendor partition
+#    over the /vendor -> system/vendor symlink covers the HAL blobs.
+#    Crypto BoardConfig flags already exist in the original tree, so
+#    the old stage-5 block (duplicate flags, erofs twrp.flags,
+#    mounttodecrypt, wrong BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST)
+#    is removed. Relocating HALs out of system/vendor + mounttodecrypt
+#    is stage 6, only if stage 5 decrypt still fails.
 if [ "$STAGE" -ge 5 ]; then
-  cat >> "$BOARD" <<'EOF'
+  python3 - "$FSTAB" <<'PYEOF'
+import re, sys
+path = sys.argv[1]
+out = []
+for line in open(path).read().splitlines():
+    # logical partitions back to ext4 (kernel has no erofs)
+    line = re.sub(r'^(\S+\s+)erofs(\s+\S+\s+flags=.*logical.*)$', r'\1ext4\2', line)
+    # persist: image entry, init already mounts it for mcRegistry
+    line = re.sub(r'^/persist\s+ext4\s+(/dev/block/by-name/persist)\s+flags=.*$',
+                  r'/persist        emmc    \1          flags=display="Persist";backup=1;flashimg=1', line)
+    out.append(line)
+open(path, 'w').write('\n'.join(out) + '\n')
+print('stage5: logical partitions ext4, /persist emmc image')
+PYEOF
+  for f in "$ROOT/system/bin/gatekeeperd" \
+           "$ROOT/system/lib64/libkeymaster4.so" \
+           "$ROOT/system/lib64/libpuresoftkeymasterdevice.so" \
+           "$ROOT/system/lib64/libgatekeeper_aidl.so"; do
+    [ -f "$f" ] || { echo "ERROR: stage 5 needs stock blob $f" >&2; exit 1; }
+  done
+  if ! grep -q 'cph2269-stage5-gatekeeperd' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
 
-# cph2269-stage5-decrypt
-BOARD_USES_METADATA_PARTITION := true
-TW_INCLUDE_CRYPTO := true
-TW_INCLUDE_CRYPTO_FBE := true
-TW_INCLUDE_FBE_METADATA_DECRYPT := true
-BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST := system vendor product
+# cph2269-stage5-gatekeeperd (stock service, was missing)
+service gatekeeperd /system/bin/gatekeeperd /data/misc/gatekeeper
+    seclabel u:r:recovery:s0
 EOF
-  mkdir -p "$ROOT/system/etc"
-  cat > "$ROOT/system/etc/twrp.flags" <<'EOF'
-/system_root erofs system flags=display="System";logical;backup=1
-/vendor erofs vendor flags=display="Vendor";logical;backup=1;mounttodecrypt
-/product erofs product flags=display="Product";logical;backup=1
-/data f2fs /dev/block/by-name/userdata flags=display="Data";backup=1;fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0,metadata_encryption=aes-256-xts:wrappedkey_v0,keydirectory=/metadata/vold/metadata_encryption
-/metadata ext4 /dev/block/by-name/md_udc flags=display="Metadata";backup=1
-EOF
+  fi
 fi
 
 echo "CPH2269 stage $STAGE: done"

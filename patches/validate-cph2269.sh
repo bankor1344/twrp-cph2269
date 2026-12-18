@@ -38,11 +38,17 @@ else
   grep -q 'TW_MAX_BRIGHTNESS := 2047' "$DT/BoardConfig.mk" || fail "stage >=2 needs TW_MAX_BRIGHTNESS"
 fi
 
-if [ "$STAGE" -lt 3 ]; then
-  grep -qE '^\S+[[:space:]]+erofs[[:space:]]+\S+[[:space:]]+flags=.*logical' "$DT/recovery.fstab" && fail "stage <3 must not switch logical partitions to erofs"
+if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
+  # Stage 5 reverts stage 3: stock kernel has no erofs, stock fstabs
+  # list every logical partition ext4 (build #17 Invalid argument).
+  grep -qE '^\S+[[:space:]]+erofs[[:space:]]+\S+[[:space:]]+flags=.*logical' "$DT/recovery.fstab" && fail "stage $STAGE must not have erofs logical lines (kernel: CONFIG_EROFS_FS not set)"
+  if [ "$STAGE" -ge 5 ]; then
+    grep -qE '^/vendor[[:space:]]+ext4[[:space:]]+vendor[[:space:]]+flags=.*logical' "$DT/recovery.fstab" || fail "stage 5 needs ext4 /vendor logical"
+    grep -qE '^/persist[[:space:]]+emmc[[:space:]]' "$DT/recovery.fstab" || fail "stage 5 /persist must be emmc image (init mounts it, EBUSY otherwise)"
+  fi
 else
-  grep -qE '^/vendor[[:space:]]+erofs[[:space:]]+vendor[[:space:]]+flags=.*logical' "$DT/recovery.fstab" || fail "stage >=3 needs erofs /vendor logical"
-  grep -qE '^\S+[[:space:]]+ext4[[:space:]]+\S+[[:space:]]+flags=.*logical' "$DT/recovery.fstab" && fail "stage >=3 still has ext4 logical lines"
+  grep -qE '^/vendor[[:space:]]+erofs[[:space:]]+vendor[[:space:]]+flags=.*logical' "$DT/recovery.fstab" || fail "stage 3-4 needs erofs /vendor logical"
+  grep -qE '^\S+[[:space:]]+ext4[[:space:]]+\S+[[:space:]]+flags=.*logical' "$DT/recovery.fstab" && fail "stage 3-4 still has ext4 logical lines"
 fi
 
 if [ "$STAGE" -lt 4 ]; then
@@ -55,19 +61,19 @@ else
   [ -f "$DT/recovery/root/system/vendor/bin/hw/android.hardware.gatekeeper@1.0-service" ] || fail "missing gatekeeper HAL"
 fi
 
-if [ "$STAGE" -lt 5 ]; then
-  [ ! -e "$DT/recovery/root/system/etc/twrp.flags" ] || fail "stage <5 must not ship twrp.flags (mounttodecrypt)"
-  grep -rq 'mounttodecrypt' "$DT/recovery/root" && fail "stage <5 contains mounttodecrypt"
-else
-  grep -q 'mounttodecrypt' "$DT/recovery/root/system/etc/twrp.flags" || fail "stage 5 needs mounttodecrypt"
-  grep -q 'TW_INCLUDE_FBE_METADATA_DECRYPT := true' "$DT/BoardConfig.mk" || fail "stage 5 needs FBE metadata decrypt"
-  LIST=$(grep '^BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST' "$DT/BoardConfig.mk" | tail -n 1 | cut -d= -f2)
-  for p in $LIST; do
-    case "$p" in
-      system|vendor|product|system_ext|odm) ;;
-      *) fail "BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST invalid name: $p" ;;
-    esac
+# No mounttodecrypt at any stage yet: mounting vendor over the
+# /vendor -> system/vendor symlink covers the HAL blobs (stage 6
+# relocates them first). Crypto flags are in the original BoardConfig.
+[ ! -e "$DT/recovery/root/system/etc/twrp.flags" ] || fail "twrp.flags/mounttodecrypt not allowed yet"
+grep -rq 'mounttodecrypt' "$DT/recovery/root" && fail "mounttodecrypt not allowed yet"
+if [ "$STAGE" -ge 5 ]; then
+  for f in system/bin/gatekeeperd system/lib64/libkeymaster4.so \
+           system/lib64/libpuresoftkeymasterdevice.so \
+           system/lib64/libgatekeeper_aidl.so; do
+    [ -f "$DT/recovery/root/$f" ] || fail "stage 5 missing stock blob $f"
   done
+  grep -q 'service gatekeeperd' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 5 needs gatekeeperd service"
+  grep -q 'TW_INCLUDE_FBE_METADATA_DECRYPT := true' "$DT/BoardConfig.mk" || fail "stage 5 needs FBE metadata decrypt (original BoardConfig)"
 fi
 
 echo "CPH2269 stage $STAGE validation OK: $DT"
