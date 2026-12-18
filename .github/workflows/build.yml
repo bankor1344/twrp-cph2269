@@ -18,7 +18,9 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          for p in bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip unzip zlib1g-dev python3 python-is-python3; do sudo apt-get install -y "$p" || echo "Skipping unavailable package: $p"; done
+          for p in bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3; do
+            sudo apt-get install -y "$p" || echo "skip $p"
+          done
       - name: Install repo tool
         run: |
           mkdir -p ~/bin
@@ -34,47 +36,42 @@ jobs:
           repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-11
           repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
           df -h
-      - name: Extract device tree to device/oppo/CPH2269
+      - name: Extract device tree
         run: |
-          unzip -l "$GITHUB_WORKSPACE/twrp-device-tree-CPH2269.zip" | head -n 100
-          rm -rf /tmp/device-tree
-          mkdir -p /tmp/device-tree
-          unzip -o "$GITHUB_WORKSPACE/twrp-device-tree-CPH2269.zip" -d /tmp/device-tree
-          find /tmp/device-tree -maxdepth 5 | head -n 200
-          SRC="$(dirname "$(find /tmp/device-tree -name AndroidProducts.mk -print -quit)")"
-          echo "Device tree source: $SRC"
-          test -n "$SRC" && test "$SRC" != "."
-          mkdir -p twrp/device/oppo/CPH2269
-          cp -a "$SRC"/. twrp/device/oppo/CPH2269/
-          if [ -d /tmp/device-tree/vendor ]; then mkdir -p twrp/vendor && cp -a /tmp/device-tree/vendor/. twrp/vendor/; fi
-          ls -la twrp/device/oppo/CPH2269
-          ls -lh twrp/device/oppo/CPH2269/prebuilt/
-          cat twrp/device/oppo/CPH2269/BoardConfig.mk || true
-      - name: Fix prebuilt DTB for mkbootimg
+          unzip -o twrp-device-tree-CPH2269.zip -d twrp
+          find twrp/device/oppo/CPH2269 -maxdepth 2 -type f | sort
+          grep -E 'PRODUCT_DEVICE|PRODUCT_NAME|DEVICE_PATH' twrp/device/oppo/CPH2269/*.mk
+      - name: Apply CPH2269 fixes (brightness, logical fstab, FBE v2, persist)
         run: |
-          test -s twrp/device/oppo/CPH2269/prebuilt/dtb.img
-          ls -lh twrp/device/oppo/CPH2269/prebuilt/dtb.img twrp/device/oppo/CPH2269/prebuilt/dtbo.img
-          cp -a twrp/device/oppo/CPH2269/prebuilt/dtb.img twrp/device/oppo/CPH2269/prebuilt/dtb.dtb
-          printf '\n# BOARD_PREBUILT_DTBIMAGE_DIR concatenates *.dtb into out dtb.img; the prebuilt DT table is dtb.img, so also provide it as dtb.dtb and keep INCLUDE true (required with PREBUILT_DTBIMAGE_DIR)\nBOARD_PREBUILT_DTBIMAGE_DIR := $(DEVICE_PATH)/prebuilt\nBOARD_INCLUDE_DTB_IN_BOOTIMG := true\n' >> twrp/device/oppo/CPH2269/BoardConfig.mk
-          ls -lh twrp/device/oppo/CPH2269/prebuilt/*.dtb
-          grep -n -E 'DTB|MKBOOTIMG' twrp/device/oppo/CPH2269/BoardConfig.mk
-      - name: Fix recovery ramdisk vendor symlink conflict
-        run: |
-          grep -n "rsync -a" twrp/build/make/core/Makefile || true
-          sed -i 's|rsync -a --exclude=sdcard|rsync -a --exclude=vendor --exclude=sdcard|' twrp/build/make/core/Makefile
-          grep -n "exclude=vendor" twrp/build/make/core/Makefile
+          bash patches/apply-cph2269-fixes.sh twrp/device/oppo/CPH2269
       - name: Build recovery image
         run: |
           cd twrp
           export ALLOW_MISSING_DEPENDENCIES=true
-          export LC_ALL=C
           source build/envsetup.sh
           lunch twrp_CPH2269-eng
+          mkdir -p out/target/product/CPH2269/recovery/root/system/etc
+          rsync -a --exclude=vendor --exclude=system/lib64/ --exclude=system/lib/ device/oppo/CPH2269/recovery/root/ out/target/product/CPH2269/recovery/root/ || true
+          ls -la out/target/product/CPH2269/recovery/root/ || true
           mka recoveryimage -j"$(nproc --all)"
-          ls -lh out/target/product/CPH2269/recovery.img out/target/product/CPH2269/dtb.img
+          ls -lh out/target/product/CPH2269/recovery.img
+      - name: Hash recovery image
+        run: |
+          cd twrp/out/target/product/CPH2269
+          sha256sum recovery.img | tee recovery.img.sha256
+          ls -lh recovery.img
+          {
+            echo '## TWRP CPH2269 recovery.img'
+            echo '```'
+            cat recovery.img.sha256
+            ls -lh recovery.img
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload recovery image
         uses: actions/upload-artifact@v4
         with:
-          name: TWRP-CPH2269-recovery
-          path: twrp/out/target/product/CPH2269/recovery.img
+          name: twrp-CPH2269-recovery
+          path: |
+            twrp/out/target/product/CPH2269/recovery.img
+            twrp/out/target/product/CPH2269/recovery.img.sha256
           if-no-files-found: error
