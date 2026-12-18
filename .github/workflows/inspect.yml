@@ -11,8 +11,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Dump tree text files
         run: |
-          set -x
-          unzip -l device_tree.zip
-          mkdir -p dt && unzip -o device_tree.zip -d dt
-          find dt -type f | sort
-          for f in $(find dt -type f \( -name '*.mk' -o -name '*.fstab' -o -name '*.prop' -o -name '*.rc' -o -name '*.bp' -o -name '*.sh' -o -name '*.xml' -o -name '*.json' \) | sort); do echo "===== $f ====="; cat "$f"; echo; done
+          ls -la
+          unzip -l twrp-device-tree-CPH2269.zip
+          mkdir -p dt && unzip -o twrp-device-tree-CPH2269.zip -d dt
+          {
+            echo '## Files'
+            echo '```'
+            find dt -type f | sort
+            echo '```'
+            for f in $(find dt -type f \( -name '*.mk' -o -name '*.fstab' -o -name 'fstab.*' -o -name '*.prop' -o -name '*.rc' \) | sort); do echo "## $f"; echo '```'; cat "$f"; echo '```'; done
+          } >> "$GITHUB_STEP_SUMMARY"
