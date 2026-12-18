@@ -22,9 +22,9 @@ TW_BRIGHTNESS_PATH := "/sys/class/leds/lcd-backlight/brightness"
 TW_SECONDARY_BRIGHTNESS_PATH := "/sys/devices/platform/leds-mt65xx/leds/lcd-backlight/brightness"
 TW_MAX_BRIGHTNESS := 2047
 TW_DEFAULT_BRIGHTNESS := 1024
-# Dynamic partitions: my_product and my_odm were missing from the list.
+# Dynamic partitions: AOSP only allows system/vendor/product/system_ext/odm here;# Oppo my_product/my_odm are handled via recovery.fstab/twrp.flags only.
 BOARD_SUPER_PARTITION_GROUPS := dynamic_partitions
-BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST := system vendor product my_product my_odm
+BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST := system vendor product
 BOARD_DYNAMIC_PARTITIONS_SIZE := 8644460544
 # FBE v2 + metadata encryption decrypt (/data, /metadata=md_udc).
 TW_INCLUDE_CRYPTO := true
@@ -137,7 +137,7 @@ fi
 # --- verify the fixes are really in the tree ---
 grep -q 'TW_MAX_BRIGHTNESS := 2047' "$DT/BoardConfig.mk"
 grep -q 'TW_DEFAULT_BRIGHTNESS := 1024' "$DT/BoardConfig.mk"
-grep -q 'my_product my_odm' "$DT/BoardConfig.mk"
+grep -q 'BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST := system vendor product$' "$DT/BoardConfig.mk"
 grep -q 'TW_INCLUDE_FBE_METADATA_DECRYPT := true' "$DT/BoardConfig.mk"
 grep -q 'wait,logical,first_stage_mount' "$DT/recovery.fstab"
 grep -q 'metadata_encryption=aes-256-xts' "$DT/recovery.fstab"
