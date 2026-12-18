@@ -134,7 +134,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
 EOF
 fi
 
-# --- verify the fixes are really in the tree ---
+if [ -d "$DT/recovery/root/vendor" ] && [ ! -L "$DT/recovery/root/vendor" ]; then mkdir -p "$DT/recovery/root/system/vendor"; cp -a "$DT/recovery/root/vendor/." "$DT/recovery/root/system/vendor/"; rm -rf "$DT/recovery/root/vendor"; ln -s system/vendor "$DT/recovery/root/vendor"; fi; test -L "$DT/recovery/root/vendor"; test -f "$DT/recovery/root/system/vendor/bin/mcDriverDaemon"; test -f "$DT/recovery/root/system/vendor/bin/hw/android.hardware.gatekeeper@1.0-service"; test -d "$DT/recovery/root/system/vendor/app/mcRegistry"; ls -la "$DT/recovery/root"; find "$DT/recovery/root/system/vendor" -type f | sort; # --- verify the fixes are really in the tree ---
 grep -q 'TW_MAX_BRIGHTNESS := 2047' "$DT/BoardConfig.mk"
 grep -q 'TW_DEFAULT_BRIGHTNESS := 1024' "$DT/BoardConfig.mk"
 grep -q 'BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST := system vendor product$' "$DT/BoardConfig.mk"
