@@ -3,24 +3,25 @@
 #
 # Why staged: build #6 (57fd3e8, first successful build) reached the TWRP
 # menu with working touch. Build #11 (9dd3b77) stuck on the TeamWin splash
-# after all of these landed at once: erofs logical fstab + twrp.flags with
-# mounttodecrypt, vendor blobs moved to recovery/root/system/vendor with
-# recovery/root/vendor -> system/vendor, a by-name symlink and a brightness
-# write in init, a trimmed dynamic-partition list and a dtb.img->dtb.dtb
-# copy. Any one of the mount/decrypt steps can block TWRP startup before
-# the GUI, so they are now opt-in, one stage at a time:
+# after all of these landed at once: recovery.fstab rewritten from TWRP
+# format to fs_mgr format with erofs logical partitions, twrp.flags with
+# mounttodecrypt, crypto/FBE BoardConfig flags, vendor blobs moved to
+# recovery/root/system/vendor with vendor -> system/vendor, a by-name
+# symlink and brightness write in init, a dynamic-partition list and a
+# dtb.img->dtb.dtb copy. Any mount/decrypt step can block TWRP startup
+# before the GUI, so they are now opt-in, one stage at a time:
 #
 #   1  safe/menu only: device tree exactly as build #6 (original
 #      BoardConfig/fstab/init, vendor blobs excluded, dtb.img as-is)
 #   2  + brightness (TW_MAX_BRIGHTNESS + init write)
-#   3  + mount: logical partitions ext4 -> erofs in recovery.fstab
-#      (single line per partition, no mounttodecrypt)
+#   3  + mount: logical partitions ext4 -> erofs in the original
+#      TWRP-format recovery.fstab (no format rewrite, no mounttodecrypt)
 #   4  + vendor HAL blobs in the AOSP ramdisk layout
 #      (recovery/root/system/vendor, vendor -> system/vendor) and the
-#      by-name symlink. No mounttodecrypt yet: mounting the vendor
-#      partition over /vendor covers those HAL blobs, so that is the
-#      last, separately testable step.
-#   5  + decrypt: twrp.flags with mounttodecrypt on /vendor
+#      by-name symlink. No crypto flags / mounttodecrypt yet: mounting
+#      the vendor partition over /vendor covers those HAL blobs, so
+#      decrypt is the last, separately testable step.
+#   5  + decrypt: crypto/FBE flags + twrp.flags mounttodecrypt
 #
 # Flash a stage, confirm the menu still opens, only then try the next.
 # If stage 5 hangs, the HALs must move out from under the /vendor
@@ -71,24 +72,24 @@ EOF
   fi
 fi
 
-# --- Stage 3: mount (erofs logical partitions, no decrypt forcing) -----
+# --- Stage 3: mount (erofs logical partitions, TWRP fstab format) ------
+# Original lines look like:
+#   /vendor   ext4   vendor   flags=display="Vendor";logical
 if [ "$STAGE" -ge 3 ]; then
   python3 - "$FSTAB" <<'PY'
 import re, sys
 path = sys.argv[1]
-lines = open(path).read().splitlines()
-out, seen = [], set()
-for line in lines:
-    m = re.match(r'(/dev/block/mapper/(\S+)\s+(\S+)\s+)(ext4|erofs)(\s.*)?$', line)
+out, changed = [], []
+for line in open(path).read().splitlines():
+    m = re.match(r'^(\S+)(\s+)ext4(\s+\S+\s+flags=.*logical.*)$', line)
     if m:
-        mount = m.group(3)
-        if mount in seen:
-            continue
-        seen.add(mount)
-        line = m.group(1) + 'erofs' + (m.group(5) or '')
+        line = m.group(1) + m.group(2) + 'erofs' + m.group(3)
+        changed.append(m.group(1))
     out.append(line)
+if not changed:
+    sys.exit('ERROR: no logical ext4 lines found in recovery.fstab')
 open(path, 'w').write('\n'.join(out) + '\n')
-print('logical partitions now erofs:', ', '.join(sorted(seen)))
+print('logical partitions now erofs:', ', '.join(changed))
 PY
 fi
 
@@ -114,15 +115,24 @@ EOF
   fi
 fi
 
-# --- Stage 5: decrypt (mount vendor before decrypt) ---------------------
+# --- Stage 5: decrypt (crypto flags + mount vendor before decrypt) ------
 if [ "$STAGE" -ge 5 ]; then
+  cat >> "$BOARD" <<'EOF'
+
+# cph2269-stage5-decrypt
+BOARD_USES_METADATA_PARTITION := true
+TW_INCLUDE_CRYPTO := true
+TW_INCLUDE_CRYPTO_FBE := true
+TW_INCLUDE_FBE_METADATA_DECRYPT := true
+BOARD_DYNAMIC_PARTITIONS_PARTITION_LIST := system vendor product
+EOF
   mkdir -p "$ROOT/system/etc"
   cat > "$ROOT/system/etc/twrp.flags" <<'EOF'
-/system_root erofs /dev/block/mapper/system flags=display="System";logical;backup=1
-/vendor erofs /dev/block/mapper/vendor flags=display="Vendor";logical;backup=1;mounttodecrypt
-/product erofs /dev/block/mapper/product flags=display="Product";logical;backup=1
-/data f2fs /dev/block/by-name/userdata flags=display="Data";backup=1
-/metadata ext4 /dev/block/by-name/metadata flags=display="Metadata";backup=1
+/system_root erofs system flags=display="System";logical;backup=1
+/vendor erofs vendor flags=display="Vendor";logical;backup=1;mounttodecrypt
+/product erofs product flags=display="Product";logical;backup=1
+/data f2fs /dev/block/by-name/userdata flags=display="Data";backup=1;fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0,metadata_encryption=aes-256-xts:wrappedkey_v0,keydirectory=/metadata/vold/metadata_encryption
+/metadata ext4 /dev/block/by-name/md_udc flags=display="Metadata";backup=1
 EOF
 fi
 
