@@ -15,14 +15,16 @@
 #   2  + brightness (TW_MAX_BRIGHTNESS + init write)
 #   3  + mount: logical partitions ext4 -> erofs in recovery.fstab
 #      (single line per partition, no mounttodecrypt)
-#   4  + vendor HAL blobs at recovery/root/vendor (real directory,
-#      never a symlink into system/) and the by-name symlink
+#   4  + vendor HAL blobs in the AOSP ramdisk layout
+#      (recovery/root/system/vendor, vendor -> system/vendor) and the
+#      by-name symlink. No mounttodecrypt yet: mounting the vendor
+#      partition over /vendor covers those HAL blobs, so that is the
+#      last, separately testable step.
 #   5  + decrypt: twrp.flags with mounttodecrypt on /vendor
 #
 # Flash a stage, confirm the menu still opens, only then try the next.
-# Never reintroduce vendor -> system/vendor: once the system partition
-# mounts, /system/vendor is itself a symlink to /vendor, so that becomes
-# a symlink loop and the keymaster/gatekeeper HALs vanish mid-decrypt.
+# If stage 5 hangs, the HALs must move out from under the /vendor
+# mountpoint (into system/bin + system/lib64) before mounttodecrypt.
 set -euo pipefail
 
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
@@ -41,12 +43,11 @@ for f in "$BOARD" "$FSTAB" "$INIT" "$DEVICE_DIR/prebuilt/dtb.img"; do
 done
 echo "CPH2269 stage $STAGE: applying to $DEVICE_DIR"
 
-# Invariants for every stage.
-rm -rf "$ROOT/system/vendor"
-if [ -L "$ROOT/vendor" ]; then rm -f "$ROOT/vendor"; fi
 # Stages 1-3 must not ship the vendor HAL blobs (build #6 excluded them;
 # missing HALs fail fast to the menu, broken HALs hang on the splash).
-if [ "$STAGE" -lt 4 ]; then rm -rf "$ROOT/vendor"; fi
+if [ "$STAGE" -lt 4 ]; then
+  rm -rf "$ROOT/vendor" "$ROOT/system/vendor"
+fi
 # mounttodecrypt forces a vendor mount during startup: stage 5 only.
 if [ "$STAGE" -lt 5 ]; then rm -f "$ROOT/system/etc/twrp.flags"; fi
 
@@ -91,10 +92,16 @@ print('logical partitions now erofs:', ', '.join(sorted(seen)))
 PY
 fi
 
-# --- Stage 4: vendor HAL blobs in place + by-name symlink ---------------
+# --- Stage 4: vendor HAL blobs (AOSP layout) + by-name symlink ----------
 if [ "$STAGE" -ge 4 ]; then
-  for f in "$ROOT/vendor/bin/mcDriverDaemon" \
-           "$ROOT/vendor/bin/hw/android.hardware.gatekeeper@1.0-service"; do
+  if [ -d "$ROOT/vendor" ] && [ ! -L "$ROOT/vendor" ]; then
+    mkdir -p "$ROOT/system"
+    rm -rf "$ROOT/system/vendor"
+    mv "$ROOT/vendor" "$ROOT/system/vendor"
+  fi
+  ln -sfn system/vendor "$ROOT/vendor"
+  for f in "$ROOT/system/vendor/bin/mcDriverDaemon" \
+           "$ROOT/system/vendor/bin/hw/android.hardware.gatekeeper@1.0-service"; do
     [ -f "$f" ] || { echo "ERROR: stage 4 needs $f (workflow must not exclude vendor/)" >&2; exit 1; }
   done
   if ! grep -q 'cph2269-stage4-byname' "$INIT"; then
