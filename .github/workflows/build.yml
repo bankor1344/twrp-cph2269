@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
       - name: Checkout device tree repository
@@ -23,7 +23,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip unzip zlib1g-dev python3 openjdk-11-jdk
+          for p in bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip unzip zlib1g-dev python3 python-is-python3; do sudo apt-get install -y "$p" || echo "Skipping unavailable package: $p"; done
 
       - name: Install repo tool
         run: |
@@ -55,7 +55,7 @@ jobs:
           test -n "$SRC" && test "$SRC" != "."
           mkdir -p twrp/device/oppo/CPH2269
           cp -a "$SRC"/. twrp/device/oppo/CPH2269/
-          if [ -d /tmp/device-tree/vendor ]; then cp -a /tmp/device-tree/vendor/. twrp/vendor/; fi
+          if [ -d /tmp/device-tree/vendor ]; then mkdir -p twrp/vendor && cp -a /tmp/device-tree/vendor/. twrp/vendor/; fi
           ls -la twrp/device/oppo/CPH2269
 
       - name: Build recovery image
