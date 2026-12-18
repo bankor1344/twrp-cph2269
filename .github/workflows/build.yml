@@ -52,7 +52,7 @@ jobs:
       - name: Fix recovery ramdisk vendor symlink conflict
         run: |
           grep -n "rsync -a" twrp/build/make/core/Makefile || true
-          sed -i 's|rsync -a --exclude=etc/vintf/manifest.xml|rsync -a --exclude=vendor --exclude=etc/vintf/manifest.xml|' twrp/build/make/core/Makefile
+          sed -i 's|rsync -a --exclude=sdcard|rsync -a --exclude=vendor --exclude=sdcard|' twrp/build/make/core/Makefile
           grep -n "exclude=vendor" twrp/build/make/core/Makefile
       - name: Build recovery image
         run: |
