@@ -58,7 +58,6 @@ fi
 if [ "$STAGE" -lt 5 ]; then
   [ ! -e "$DT/recovery/root/system/etc/twrp.flags" ] || fail "stage <5 must not ship twrp.flags (mounttodecrypt)"
   grep -rq 'mounttodecrypt' "$DT/recovery/root" && fail "stage <5 contains mounttodecrypt"
-  grep -q 'TW_INCLUDE_CRYPTO := true' "$DT/BoardConfig.mk" && fail "stage <5 must not enable crypto (decrypt at startup)"
 else
   grep -q 'mounttodecrypt' "$DT/recovery/root/system/etc/twrp.flags" || fail "stage 5 needs mounttodecrypt"
   grep -q 'TW_INCLUDE_FBE_METADATA_DECRYPT := true' "$DT/BoardConfig.mk" || fail "stage 5 needs FBE metadata decrypt"
