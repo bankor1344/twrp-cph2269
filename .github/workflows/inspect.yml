@@ -4,24 +4,27 @@ on:
   push:
     paths:
       - '.github/workflows/inspect.yml'
+      - 'patches/**'
 jobs:
   inspect:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check kernel features
+      - name: Test fix script and kernel features
         run: |
           mkdir -p dt && unzip -o twrp-device-tree-CPH2269.zip -d dt >/dev/null
-          K=dt/CPH2269/prebuilt/kernel
-          file "$K"; ls -lh dt/CPH2269/prebuilt/
+          bash -n patches/apply-cph2269-fixes.sh
+          bash patches/apply-cph2269-fixes.sh dt/device/oppo/CPH2269 | tee /tmp/fix.log
+          K=dt/device/oppo/CPH2269/prebuilt/Image.gz
+          gzip -dc "$K" > /tmp/kernel.bin || cp "$K" /tmp/kernel.bin
           {
+            echo '## Fix script output'
+            echo '```'
+            cat /tmp/fix.log
+            echo '```'
             echo '## Kernel'
             echo '```'
-            file "$K"
-            strings "$K" | grep -iE 'Linux version|erofs|f2fs|inlinecrypt|metadata_encryption' | head -n 80 || true
-            echo '--- decompressed attempt ---'
-            (gzip -dc "$K" 2>/dev/null || zcat "$K" 2>/dev/null || cat "$K") > /tmp/kernel.bin || true
-            file /tmp/kernel.bin; ls -lh /tmp/kernel.bin
-            strings /tmp/kernel.bin | grep -iE 'Linux version|erofs|CONFIG_EROFS|fscrypt|inlinecrypt' | head -n 120 || true
+            file "$K" /tmp/kernel.bin || true
+            strings /tmp/kernel.bin | grep -iE 'Linux version|erofs|fscrypt' | head -n 60 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
