@@ -43,6 +43,13 @@ for f in "$BOARD" "$FSTAB" "$INIT" "$DEVICE_DIR/prebuilt/dtb.img"; do
   [ -f "$f" ] || { echo "ERROR: missing $f" >&2; exit 1; }
 done
 echo "CPH2269 stage $STAGE: applying to $DEVICE_DIR"
+# Idempotent re-apply for stage >= 19: after the first pass replaces
+# recovery.fstab with stock fs_mgr format, stages 3..10 must not try to
+# rewrite it again.
+if [ "$STAGE" -ge 19 ] && grep -q 'first_stage_mount' "$FSTAB"; then
+  echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
+  exit 0
+fi
 # Build-required at every stage: mkbootimg needs a non-empty DTB
 # (run #13 failed: ValueError: DTB image must not be empty).
 cp -f "$DEVICE_DIR/prebuilt/dtb.img" "$DEVICE_DIR/prebuilt/dtb.dtb"
