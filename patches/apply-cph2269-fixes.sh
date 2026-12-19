@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..13, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..14, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -448,6 +448,15 @@ on property:init.svc.mobicore=running
     start soter-1-0
 EOF
   fi
+fi
+
+# --- Stage 14: drop system vold (build error) -------------------------
+# Build #25 stage12 failed: init.recovery.vold_decrypt.rc unexpected
+# LOCAL_MODULE_CLASS for prebuilts RECOVERY_EXECUTABLES. System vold
+# path is incompatible with this minimal manifest; remove the flag,
+# keep tee/soter from stage13 as the decrypt fix under test.
+if [ "$STAGE" -ge 14 ]; then
+  sed -i '/^TW_CRYPTO_USE_SYSTEM_VOLD/d' "$BOARD"
 fi
 
 echo "CPH2269 stage $STAGE: done"
