@@ -470,6 +470,26 @@ if [ "$STAGE" -ge 15 ]; then
   mkdir -p "$ROOT/system/lib64" "$ROOT/system/vendor/lib64"
   cp -f "$SCRIPT_DIR/stage15-blobs/lib64/"* "$ROOT/system/lib64/"
   cp -f "$SCRIPT_DIR/stage15-blobs/lib64/"* "$ROOT/system/vendor/lib64/"
+  # allocator service + manifest fragments (register fix, bundled)
+  mkdir -p "$ROOT/system/bin/hw" "$ROOT/system/etc/vintf/manifest" "$ROOT/system/vendor/etc/vintf/manifest"
+  cp -f "$SCRIPT_DIR/stage15-blobs/hw/"* "$ROOT/system/bin/hw/"
+  chmod 755 "$ROOT/system/bin/hw/android.hidl.allocator@1.0-service"
+  cp -f "$SCRIPT_DIR/stage15-blobs/manifest/android.hidl.allocator@1.0-service.xml" "$ROOT/system/etc/vintf/manifest/"
+  cp -f "$SCRIPT_DIR/stage15-blobs/manifest/manifest_soter.xml" "$ROOT/system/vendor/etc/vintf/manifest/"
+  if ! grep -q 'cph2269-stage15-alloc' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
+
+# cph2269-stage15-alloc (stock hidl allocator service)
+service hidl_memory /system/bin/hw/android.hidl.allocator@1.0-service
+    seclabel u:r:recovery:s0
+    user system
+    group system
+    disabled
+
+on property:init.svc.hwservicemanager=running
+    start hidl_memory
+EOF
+  fi
 fi
 
 echo "CPH2269 stage $STAGE: done"
