@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..10, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..11, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -349,6 +349,42 @@ on property:init.svc.hwservicemanager=running
 '''
 open(init, 'w').write(txt)
 print('stage10: metadata bundle applied')
+PYEOF
+fi
+
+# --- Stage 11: Gemini bundle (2026-12-19) -----------------------------
+# Stage10 live diag + Gemini review: failure is before PIN, metadata
+# unwrap. Bundle: official keystore service with its data dir, strict
+# HAL order (mobicore first, then keymaster/gatekeeper/cryptoeng),
+# full crypto props. metadata_encryption flag kept (stage9 without
+# it also failed).
+if [ "$STAGE" -ge 11 ]; then
+  python3 - "$INIT" <<'PYEOF'
+import sys
+init = sys.argv[1]
+txt = open(init).read()
+if 'cph2269-stage11-gemini' not in txt:
+    txt += '''
+# cph2269-stage11-gemini
+on init
+    mkdir /data/misc/keystore 0700 root root
+    setprop ro.crypto.version 2
+    setprop ro.crypto.fbe.version 2
+    setprop ro.build.version.release 11
+    setprop ro.build.version.sdk 30
+
+service keystore /system/bin/keystore /data/misc/keystore
+    seclabel u:r:recovery:s0
+
+on property:init.svc.mobicore=running
+    start keymaster-4-0
+    start vendor.gatekeeper-1-0
+    start hal_cryptoeng_oppo
+    start gatekeeperd
+    start keystore
+'''
+open(init, 'w').write(txt)
+print('stage11: gemini bundle applied')
 PYEOF
 fi
 

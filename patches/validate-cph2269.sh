@@ -12,8 +12,8 @@ set -euo pipefail
 DT="${1:-twrp/device/oppo/CPH2269}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..10, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..11, got '$STAGE'" >&2; exit 1 ;;
 esac
 fail() { echo "VALIDATION FAILED (stage $STAGE): $*" >&2; exit 1; }
 
@@ -79,6 +79,10 @@ if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
   if [ "$STAGE" -ge 10 ]; then
     grep -q 'metadata_encryption=aes-256-xts' "$DT/recovery.fstab" || fail "stage 10 needs metadata_encryption flag"
     grep -q 'cph2269-stage10-metadata' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 10 needs init metadata block"
+  fi
+  if [ "$STAGE" -ge 11 ]; then
+    grep -q 'cph2269-stage11-gemini' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 11 needs gemini bundle"
+    grep -q '^service keystore ' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 11 needs keystore service"
   fi
 else
   grep -qE '^/vendor[[:space:]]+erofs[[:space:]]+vendor[[:space:]]+flags=.*logical' "$DT/recovery.fstab" || fail "stage 3-4 needs erofs /vendor logical"
