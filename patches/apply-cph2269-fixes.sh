@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..8, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..9, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -235,10 +235,16 @@ for line in open(fstab).read().splitlines():
     out.append(line)
 open(fstab, 'w').write('\n'.join(out) + '\n')
 txt = open(init).read()
-txt = txt.replace('/vendor/bin/mcDriverDaemon', '/system/vendor/bin/mcDriverDaemon')
-txt = txt.replace('/vendor/app/mcRegistry/', '/system/vendor/app/mcRegistry/')
-txt = txt.replace('/vendor/bin/hw/android.hardware.gatekeeper@1.0-service',
-                  '/system/vendor/bin/hw/android.hardware.gatekeeper@1.0-service')
+# Idempotent: workflow applies fixes twice. Bare /vendor paths move
+# under /system/vendor; already-relocated paths must not double.
+txt = txt.replace('/system/system/vendor/', '/system/vendor/')
+txt = re.sub(r'(?<!/system)/vendor/bin/mcDriverDaemon',
+             '/system/vendor/bin/mcDriverDaemon', txt)
+txt = re.sub(r'(?<!/system)/vendor/app/mcRegistry/',
+             '/system/vendor/app/mcRegistry/', txt)
+txt = re.sub(r'(?<!/system)/vendor/bin/hw/android.hardware.gatekeeper@1.0-service',
+             '/system/vendor/bin/hw/android.hardware.gatekeeper@1.0-service', txt)
+assert '/system/system/vendor' not in txt, 'double system prefix in init rc'
 open(init, 'w').write(txt)
 print('stage7: vendor at /vendor, HAL paths under /system/vendor')
 PYEOF
@@ -270,6 +276,29 @@ txt = re.sub(r'^VENDOR_SECURITY_PATCH\s*:=.*$',
              'VENDOR_SECURITY_PATCH := 2021-08-05', txt, flags=re.M)
 open(board, 'w').write(txt)
 print('stage8: SPL set to stock 2021-08-05')
+PYEOF
+fi
+
+# --- Stage 9: fix double /system prefix, ext4 data fallback -----------
+# Live ADB diag stage8 (2026-12-19): init rc had /system/system/vendor
+# paths because stage7 replace ran twice in the workflow and was not
+# idempotent; mobicore + gatekeeper HAL never started, metadata key
+# unwrap always failed. Stage7 replace is now idempotent (above).
+# Format Data reformats userdata as ext4 while fstab expects f2fs, so
+# add an ext4 /data fallback line for post-format mounting.
+if [ "$STAGE" -ge 9 ]; then
+  python3 - "$FSTAB" "$INIT" <<'PYEOF'
+import sys
+fstab, init = sys.argv[1], sys.argv[2]
+txt = open(init).read()
+txt = txt.replace('/system/system/vendor/', '/system/vendor/')
+assert '/system/system/vendor' not in txt
+open(init, 'w').write(txt)
+lines = open(fstab).read().splitlines()
+if not any(l.startswith('/data') and ' ext4 ' in l for l in lines):
+    lines.append('/data ext4 /dev/block/by-name/userdata flags=display="Data";backup=1')
+    open(fstab, 'w').write('\n'.join(lines) + '\n')
+print('stage9: init paths fixed, ext4 data fallback added')
 PYEOF
 fi
 
