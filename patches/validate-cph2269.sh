@@ -12,8 +12,8 @@ set -euo pipefail
 DT="${1:-twrp/device/oppo/CPH2269}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..23, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..24, got '$STAGE'" >&2; exit 1 ;;
 esac
 fail() { echo "VALIDATION FAILED (stage $STAGE): $*" >&2; exit 1; }
 
@@ -123,6 +123,9 @@ if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
     grep -q 'cph2269-stage23-final' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 23 marker missing"
     grep -q 'service keystore /system/bin/keystore /tmp/misc/keystore' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 23 keystore must use /tmp/misc/keystore"
     grep -q '0x4ee2' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 23 needs universal MTP PID 0x4ee2"
+  fi
+  if [ "$STAGE" -ge 24 ]; then
+    grep -q '^TW_DEVICE_VERSION := BANKOR' "$DT/BoardConfig.mk" || fail "stage 24 needs TW_DEVICE_VERSION := BANKOR"
   fi
   if [ "$STAGE" -ge 13 ]; then
     grep -q '^service tee-1-1 ' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 13 needs tee service"

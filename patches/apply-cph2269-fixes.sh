@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..23, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..24, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -51,8 +51,10 @@ if [ "$STAGE" -ge 19 ] && grep -q 'first_stage_mount' "$FSTAB"; then
     if [ "$STAGE" -lt 21 ] || grep -q 'cph2269-stage21-keyring-mtp' "$INIT"; then
       if [ "$STAGE" -lt 22 ] || grep -q 'cph2269-stage22-keystore-auth' "$INIT"; then
         if [ "$STAGE" -lt 23 ] || grep -q 'cph2269-stage23-final' "$INIT"; then
-          echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
-          exit 0
+          if [ "$STAGE" -lt 24 ] || grep -q '^TW_DEVICE_VERSION := BANKOR' "$BOARD"; then
+            echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
+            exit 0
+          fi
         fi
       fi
     fi
@@ -782,6 +784,19 @@ if 'cph2269-stage23-final' not in txt:
 open(path, 'w').write(txt)
 print('stage23: keystore -> /tmp/misc/keystore, universal MTP 0x18d1:0x4ee2, drop soter-1-0 start')
 PYEOF
+fi
+
+# --- Stage 24: final branding (TW_DEVICE_VERSION := BANKOR) ------------
+# Stage 23 verified 100% live on CPH2269:
+#   - Normal Android boot OK (sys.boot_completed=1)
+#   - Cold adb reboot recovery OK
+#   - Full FBE v2 + metadata decrypt OK (User 0 Decrypted Successfully)
+#   - /data/media/0/ completely decrypted (Android, DCIM, Download, ...)
+#   - Universal MTP 0x18d1:0x4ee2 active (mtp,adb)
+#   - Clean logs (no soter-1-0 restart spam)
+if [ "$STAGE" -ge 24 ]; then
+  sed -i '/^TW_DEVICE_VERSION/d' "$BOARD"
+  echo 'TW_DEVICE_VERSION := BANKOR' >> "$BOARD"
 fi
 
 echo "CPH2269 stage $STAGE: done"
