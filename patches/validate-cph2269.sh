@@ -12,8 +12,8 @@ set -euo pipefail
 DT="${1:-twrp/device/oppo/CPH2269}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..12, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..13, got '$STAGE'" >&2; exit 1 ;;
 esac
 fail() { echo "VALIDATION FAILED (stage $STAGE): $*" >&2; exit 1; }
 
@@ -87,6 +87,10 @@ if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
   if [ "$STAGE" -ge 12 ]; then
     grep -q '^TW_CRYPTO_USE_SYSTEM_VOLD := true' "$DT/BoardConfig.mk" || fail "stage 12 needs system vold"
     grep -q 'cph2269-stage12-para' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 12 needs para clear"
+  fi
+  if [ "$STAGE" -ge 13 ]; then
+    grep -q '^service tee-1-1 ' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 13 needs tee service"
+    [ -f "$DT/recovery/root/system/vendor/bin/hw/vendor.trustonic.tee@1.1-service" ] || fail "stage 13 needs tee blob"
   fi
 else
   grep -qE '^/vendor[[:space:]]+erofs[[:space:]]+vendor[[:space:]]+flags=.*logical' "$DT/recovery.fstab" || fail "stage 3-4 needs erofs /vendor logical"

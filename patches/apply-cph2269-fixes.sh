@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..12, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..13, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -413,6 +413,41 @@ on boot
 open(init, 'w').write(txt)
 print('stage12: system vold + para clear applied')
 PYEOF
+fi
+
+# --- Stage 13: Trustonic tee/soter services (2026-12-19) -------------
+# Reference MT6761 Trustonic TWRP: order persist -> mcDriverDaemon ->
+# vendor.trustonic.tee -> teeregistry -> keymaster. Our tree never had
+# tee/soter services; blobs pulled from stock vendor partition into
+# patches/stage13-blobs. Stock rc: service tee-1-1, class hal.
+if [ "$STAGE" -ge 13 ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  mkdir -p "$ROOT/system/vendor/bin/hw" "$ROOT/system/vendor/lib64"
+  cp -f "$SCRIPT_DIR/stage13-blobs/hw/"* "$ROOT/system/vendor/bin/hw/"
+  cp -f "$SCRIPT_DIR/stage13-blobs/lib64/"* "$ROOT/system/vendor/lib64/"
+  chmod 755 "$ROOT/system/vendor/bin/hw/vendor.trustonic.tee@1.1-service" \
+            "$ROOT/system/vendor/bin/hw/vendor.trustonic.soter@1.0-service"
+  if ! grep -q 'cph2269-stage13-tee' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
+
+# cph2269-stage13-tee (stock Trustonic services, were missing)
+service tee-1-1 /system/vendor/bin/hw/vendor.trustonic.tee@1.1-service
+    seclabel u:r:recovery:s0
+    user system
+    group system
+    disabled
+
+service soter-1-0 /system/vendor/bin/hw/vendor.trustonic.soter@1.0-service
+    seclabel u:r:recovery:s0
+    user system
+    group system
+    disabled
+
+on property:init.svc.mobicore=running
+    start tee-1-1
+    start soter-1-0
+EOF
+  fi
 fi
 
 echo "CPH2269 stage $STAGE: done"
