@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..18, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..19, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -578,6 +578,36 @@ if [ "$STAGE" -ge 18 ]; then
 on init
     setprop ro.product.first_api_level 30
     setprop ro.crypto.dm_default_key.options_format.version 2
+EOF
+  fi
+fi
+
+# --- Stage 19: dual-fstab layout (PROVEN LIVE) + stock crypto props ----
+# Live proof on CPH2269 (Stage 18 RAM test):
+#   libfs_mgr ReadDefaultFstab() reads /etc/recovery.fstab (fs_mgr format),
+#   while twrp.cpp prefers /etc/twrp.fstab (TWRP format). When we put
+#   stock fstab.mt6765 at /system/etc/recovery.fstab and TWRP-format fstab
+#   at /system/etc/twrp.fstab, TWRP immediately decrypted metadata via
+#   Trustonic Keymaster 4.0 and mounted /dev/block/dm-13 at /data!
+# Also add the three missing stock crypto properties from live Android 11
+# for fscrypt_initialize_systemwide_keys().
+if [ "$STAGE" -ge 19 ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  mkdir -p "$ROOT/system/etc"
+  # Idempotent: only save TWRP-format fstab before replacing recovery.fstab.
+  if ! grep -q 'first_stage_mount' "$FSTAB"; then
+    cp -f "$FSTAB" "$ROOT/system/etc/twrp.fstab"
+  fi
+  cp -f "$SCRIPT_DIR/stage18-fstab/fstab.mt6765" "$FSTAB"
+  cp -f "$SCRIPT_DIR/stage18-fstab/fstab.mt6765" "$ROOT/system/etc/recovery.fstab"
+  if ! grep -q 'cph2269-stage19-crypto-props' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
+
+# cph2269-stage19-crypto-props (from live stock Android 11 getprop)
+on init
+    setprop ro.crypto.uses_fs_ioc_add_encryption_key true
+    setprop ro.crypto.volume.filenames_mode aes-256-cts
+    setprop ro.crypto.support_metadata_encrypt true
 EOF
   fi
 fi

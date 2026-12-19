@@ -12,8 +12,8 @@ set -euo pipefail
 DT="${1:-twrp/device/oppo/CPH2269}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..18, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..19, got '$STAGE'" >&2; exit 1 ;;
 esac
 fail() { echo "VALIDATION FAILED (stage $STAGE): $*" >&2; exit 1; }
 
@@ -24,11 +24,21 @@ bash -n patches/validate-cph2269.sh || fail "validate script syntax"
 [ -s "$DT/prebuilt/dtb.dtb" ] || fail "missing/empty prebuilt/dtb.dtb (mkbootimg DTB)"
 [ -f "$DT/recovery/root/init.recovery.mt6765.rc" ] || fail "missing init rc"
 grep -q 'TW_BRIGHTNESS_PATH' "$DT/BoardConfig.mk" || fail "no TW_BRIGHTNESS_PATH"
-grep -q '^/data[[:space:]]' "$DT/recovery.fstab" || fail "no /data in fstab"
-grep -q 'md_udc' "$DT/recovery.fstab" || fail "metadata partition is md_udc, not in fstab"
-# fstab must stay in TWRP format at every stage (build #11 rewrote it).
-if grep -q 'first_stage_mount' "$DT/recovery.fstab"; then
-  fail "recovery.fstab rewritten to fs_mgr format"
+# Check the TWRP-format fstab (recovery.fstab on stages <19, twrp.fstab on >=19).
+if [ "$STAGE" -ge 19 ]; then
+  TWRP_FSTAB="$DT/recovery/root/system/etc/twrp.fstab"
+  [ -f "$TWRP_FSTAB" ] || fail "stage 19 needs recovery/root/system/etc/twrp.fstab"
+  grep -q 'first_stage_mount' "$DT/recovery.fstab" || fail "stage 19 recovery.fstab must be stock fs_mgr format"
+  grep -q '/dev/block/by-name/userdata' "$DT/recovery.fstab" || fail "stage 19 fs_mgr fstab missing userdata"
+  grep -q '/dev/block/by-name/md_udc' "$DT/recovery.fstab" || fail "stage 19 fs_mgr fstab missing md_udc"
+else
+  TWRP_FSTAB="$DT/recovery.fstab"
+fi
+grep -q '^/data[[:space:]]' "$TWRP_FSTAB" || fail "no /data in TWRP fstab"
+grep -q 'md_udc' "$TWRP_FSTAB" || fail "metadata partition is md_udc, not in TWRP fstab"
+# TWRP fstab must stay in TWRP format at every stage.
+if grep -q 'first_stage_mount' "$TWRP_FSTAB"; then
+  fail "TWRP fstab rewritten to fs_mgr format"
 fi
 
 if [ "$STAGE" -lt 2 ]; then
@@ -47,20 +57,20 @@ if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
     grep -qE '^/persist[[:space:]]+emmc[[:space:]]' "$DT/recovery.fstab" || fail "stage 5 /persist must be emmc image (init mounts it, EBUSY otherwise)"
   fi
   if [ "$STAGE" -ge 6 ]; then
-    grep -qE '^/persist[[:space:]]+emmc[[:space:]]' "$DT/recovery.fstab" || fail "stage 6 /persist must be emmc image"
+    grep -qE '^/persist[[:space:]]+emmc[[:space:]]' "$TWRP_FSTAB" || fail "stage 6 /persist must be emmc image"
     # every logical line read-only (GUI rw mount = Invalid argument)
-    if grep -E 'flags=.*logical' "$DT/recovery.fstab" | grep -qv 'fsflags=ro'; then
+    if grep -E 'flags=.*logical' "$TWRP_FSTAB" | grep -qv 'fsflags=ro'; then
       fail "stage 6 logical line without fsflags=ro"
     fi
     grep -q 'cph2269-stage6-gatekeeper-dir' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 6 needs gatekeeper dir mkdir"
   fi
   if [ "$STAGE" -eq 6 ]; then
-    grep -qE '^/vendor_root[[:space:]]+ext4[[:space:]]+vendor[[:space:]]+flags=.*logical.*fsflags=ro' "$DT/recovery.fstab" || fail "stage 6 needs ext4 /vendor_root logical fsflags=ro"
+    grep -qE '^/vendor_root[[:space:]]+ext4[[:space:]]+vendor[[:space:]]+flags=.*logical.*fsflags=ro' "$TWRP_FSTAB" || fail "stage 6 needs ext4 /vendor_root logical fsflags=ro"
   fi
   if [ "$STAGE" -ge 7 ]; then
     # TWRP prepares logical partitions by mountpoint name: vendor
     # must be /vendor; HAL paths live under /system/vendor instead.
-    grep -qE '^/vendor[[:space:]]+ext4[[:space:]]+vendor[[:space:]]+flags=.*logical.*fsflags=ro' "$DT/recovery.fstab" || fail "stage 7 needs ext4 /vendor logical fsflags=ro"
+    grep -qE '^/vendor[[:space:]]+ext4[[:space:]]+vendor[[:space:]]+flags=.*logical.*fsflags=ro' "$TWRP_FSTAB" || fail "stage 7 needs ext4 /vendor logical fsflags=ro"
     grep -q '/system/vendor/bin/mcDriverDaemon' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 7 mobicore path"
     grep -q '/system/vendor/app/mcRegistry/' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 7 mcRegistry path"
     if grep -qE 'service .* /vendor/' "$DT/recovery/root/init.recovery.mt6765.rc"; then
@@ -74,10 +84,10 @@ if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
   fi
   if [ "$STAGE" -ge 9 ]; then
     ! grep -q '/system/system/vendor' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 9 double system prefix"
-    grep -qE '^/data[[:space:]]+ext4[[:space:]]' "$DT/recovery.fstab" || fail "stage 9 needs ext4 data fallback"
+    grep -qE '^/data[[:space:]]+ext4[[:space:]]' "$TWRP_FSTAB" || fail "stage 9 needs ext4 data fallback"
   fi
   if [ "$STAGE" -ge 10 ]; then
-    grep -q 'metadata_encryption=aes-256-xts' "$DT/recovery.fstab" || fail "stage 10 needs metadata_encryption flag"
+    grep -q 'metadata_encryption=aes-256-xts' "$TWRP_FSTAB" || fail "stage 10 needs metadata_encryption flag"
     grep -q 'cph2269-stage10-metadata' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 10 needs init metadata block"
   fi
   if [ "$STAGE" -ge 11 ]; then
