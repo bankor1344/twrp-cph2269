@@ -12,8 +12,8 @@ set -euo pipefail
 DT="${1:-twrp/device/oppo/CPH2269}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..16, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..17, got '$STAGE'" >&2; exit 1 ;;
 esac
 fail() { echo "VALIDATION FAILED (stage $STAGE): $*" >&2; exit 1; }
 

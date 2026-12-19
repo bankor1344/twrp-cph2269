@@ -31,7 +31,7 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16) ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17) ;;
   *) echo "ERROR: CPH2269_STAGE must be 1..17, got '$STAGE'" >&2; exit 1 ;;
 esac
 
