@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       stage:
-        description: 1 safe menu, 2 brightness, 3 erofs mount, 4 vendor HALs, 5 ext4 revert + decrypt chain, 6 ro logical + vendor mountpoint, 7 HAL relocation
+        description: 1 safe menu, 2 brightness, 3 erofs mount, 4 vendor HALs, 5 ext4 revert + decrypt chain, 6 ro logical + vendor mountpoint, 7 HAL relocation, 8 stock SPL
         required: true
         default: 1
         type: choice
-        options: [1, 2, 3, 4, 5, 6, 7]
+        options: [1, 2, 3, 4, 5, 6, 7, 8]
 permissions:
   contents: read
 jobs:
