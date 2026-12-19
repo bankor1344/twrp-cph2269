@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..22, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..23, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -50,8 +50,10 @@ if [ "$STAGE" -ge 19 ] && grep -q 'first_stage_mount' "$FSTAB"; then
   if [ "$STAGE" -lt 20 ] || grep -q 'cph2269-stage20-mtp-logcat' "$INIT"; then
     if [ "$STAGE" -lt 21 ] || grep -q 'cph2269-stage21-keyring-mtp' "$INIT"; then
       if [ "$STAGE" -lt 22 ] || grep -q 'cph2269-stage22-keystore-auth' "$INIT"; then
-        echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
-        exit 0
+        if [ "$STAGE" -lt 23 ] || grep -q 'cph2269-stage23-final' "$INIT"; then
+          echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
+          exit 0
+        fi
       fi
     fi
   fi
@@ -730,6 +732,56 @@ service keystore_auth /system/bin/keystore_auth
     seclabel u:r:recovery:s0
 EOF
   fi
+fi
+
+# --- Stage 23: keystore /tmp/misc/keystore (FULL FBE FIX) + universal MTP ---
+# Stage 22 LIVE PROOF on CPH2269:
+#   TWRP copies & renames 1000_USRPKEY_synthetic_password_* -> 0_USRPKEY_*
+#   into /tmp/misc/keystore/, while our Stage 11 service pointed keystore at
+#   /data/misc/keystore! Switching keystore to /tmp/misc/keystore (started on
+#   demand by TWRP) made `twrp decrypt 797979` print:
+#     User 0 Decrypted Successfully
+#     Data successfully decrypted
+#   and decrypted ALL folders in /data/media/0/ (Android, DCIM, Download, ...)!
+# Also:
+#   - Use universal Android MTP VID/PID (0x18d1:0x4ee1 / 0x4ee2) so Windows
+#     recognizes MTP out-of-the-box without a '?' unknown device warning.
+#   - Remove unused soter-1-0 start (was restarting on missing qti soter lib).
+if [ "$STAGE" -ge 23 ]; then
+  python3 - "$INIT" <<'PYEOF'
+import re, sys
+path = sys.argv[1]
+txt = open(path).read()
+
+# 1. Point keystore at /tmp/misc/keystore, let TWRP start it via ctl.start.
+txt = re.sub(
+    r'service keystore /system/bin/keystore /data/misc/keystore\n\s*seclabel u:r:recovery:s0',
+    'service keystore /system/bin/keystore /tmp/misc/keystore\n'
+    '    user root\n'
+    '    group root drmrpc readproc\n'
+    '    disabled\n'
+    '    seclabel u:r:recovery:s0',
+    txt
+)
+txt = re.sub(r'\n\s*start keystore\b', '', txt)
+
+# 2. Stop restarting unused soter-1-0 service (not used by Keymaster/Gatekeeper/FBE).
+txt = re.sub(r'\n\s*start soter-1-0\b', '', txt)
+
+# 3. Universal Google MTP/MTP+ADB VID/PID for plug-and-play Windows support.
+txt = txt.replace('write /config/usb_gadget/g1/idVendor 0x22d9',
+                  'write /config/usb_gadget/g1/idVendor 0x18d1')
+txt = txt.replace('write /config/usb_gadget/g1/idProduct 0x2764',
+                  'write /config/usb_gadget/g1/idProduct 0x4ee1')
+txt = txt.replace('write /config/usb_gadget/g1/idProduct 0x2765',
+                  'write /config/usb_gadget/g1/idProduct 0x4ee2')
+
+if 'cph2269-stage23-final' not in txt:
+    txt += '\n# cph2269-stage23-final\non init\n    mkdir /tmp/misc 0771 root root\n    mkdir /tmp/misc/keystore 0700 root root\n'
+
+open(path, 'w').write(txt)
+print('stage23: keystore -> /tmp/misc/keystore, universal MTP 0x18d1:0x4ee2, drop soter-1-0 start')
+PYEOF
 fi
 
 echo "CPH2269 stage $STAGE: done"
