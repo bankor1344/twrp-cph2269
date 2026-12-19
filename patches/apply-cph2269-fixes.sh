@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..19, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..20, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -47,8 +47,10 @@ echo "CPH2269 stage $STAGE: applying to $DEVICE_DIR"
 # recovery.fstab with stock fs_mgr format, stages 3..10 must not try to
 # rewrite it again.
 if [ "$STAGE" -ge 19 ] && grep -q 'first_stage_mount' "$FSTAB"; then
-  echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
-  exit 0
+  if [ "$STAGE" -lt 20 ] || grep -q 'cph2269-stage20-mtp-logcat' "$INIT"; then
+    echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
+    exit 0
+  fi
 fi
 # Build-required at every stage: mkbootimg needs a non-empty DTB
 # (run #13 failed: ValueError: DTB image must not be empty).
@@ -615,6 +617,57 @@ on init
     setprop ro.crypto.uses_fs_ioc_add_encryption_key true
     setprop ro.crypto.volume.filenames_mode aes-256-cts
     setprop ro.crypto.support_metadata_encrypt true
+EOF
+  fi
+fi
+
+# --- Stage 20: ConfigFS MTP (mtp.gs0) + logcat for FBE diag -----------
+# Live Stage 19 findings on CPH2269:
+#  * /init.recovery.usb.rc still used legacy /sys/class/android_usb/android0/,
+#    while stock Android 11 uses ConfigFS (/config/usb_gadget/g1/) with
+#    mtp.gs0, VID 0x22d9, PID 0x2765 (mtp,adb), controller musb-hdrc.
+#  * Metadata decrypt (/dev/block/dm-13) and /data mount WORK; remaining
+#    failure is fscrypt_initialize_systemwide_keys() with no logcat binary
+#    present in minimal twrp-11. Enable TWRP_INCLUDE_LOGCAT + TARGET_USES_LOGD
+#    to read the exact FsCrypt/Keymaster LOG(ERROR) on next boot.
+if [ "$STAGE" -ge 20 ]; then
+  grep -q '^TWRP_INCLUDE_LOGCAT' "$BOARD" || echo 'TWRP_INCLUDE_LOGCAT := true' >> "$BOARD"
+  grep -q '^TARGET_USES_LOGD' "$BOARD" || echo 'TARGET_USES_LOGD := true' >> "$BOARD"
+  if ! grep -q 'cph2269-stage20-mtp-logcat' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
+
+# cph2269-stage20-mtp-logcat (stock ConfigFS mtp.gs0 + Oppo VID/PID)
+on init
+    mkdir /config/usb_gadget/g1/functions/mtp.gs0 0770 shell shell
+    write /config/usb_gadget/g1/functions/mtp.gs0/os_desc/interface.MTP/compatible_id "MTP"
+
+on property:sys.usb.config=mtp && property:sys.usb.configfs=1
+    write /config/usb_gadget/g1/UDC "none"
+    rm /config/usb_gadget/g1/configs/b.1/f1
+    rm /config/usb_gadget/g1/configs/b.1/f2
+    write /config/usb_gadget/g1/idVendor 0x22d9
+    write /config/usb_gadget/g1/idProduct 0x2764
+    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "mtp"
+    write /config/usb_gadget/g1/os_desc/use 1
+    symlink /config/usb_gadget/g1/functions/mtp.gs0 /config/usb_gadget/g1/configs/b.1/f1
+    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+    setprop sys.usb.state ${sys.usb.config}
+
+on property:sys.usb.config=mtp,adb && property:sys.usb.configfs=1
+    start adbd
+
+on property:sys.usb.ffs.ready=1 && property:sys.usb.config=mtp,adb && property:sys.usb.configfs=1
+    write /config/usb_gadget/g1/UDC "none"
+    rm /config/usb_gadget/g1/configs/b.1/f1
+    rm /config/usb_gadget/g1/configs/b.1/f2
+    write /config/usb_gadget/g1/idVendor 0x22d9
+    write /config/usb_gadget/g1/idProduct 0x2765
+    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "mtp_adb"
+    write /config/usb_gadget/g1/os_desc/use 1
+    symlink /config/usb_gadget/g1/functions/mtp.gs0 /config/usb_gadget/g1/configs/b.1/f1
+    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
+    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+    setprop sys.usb.state ${sys.usb.config}
 EOF
   fi
 fi
