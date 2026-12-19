@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..11, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..12, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -385,6 +385,33 @@ on property:init.svc.mobicore=running
 '''
 open(init, 'w').write(txt)
 print('stage11: gemini bundle applied')
+PYEOF
+fi
+
+# --- Stage 12: system vold + para flag clear (2026-12-19) -------------
+# Stage11 still fails metadata unwrap with every HAL + keystore
+# running; manifest declares keymaster 4.0 default correctly.
+# Gemini round 2: try TW_CRYPTO_USE_SYSTEM_VOLD so stock vold code
+# handles MTK inlinecrypt metadata mapping. Also clear the
+# boot-recovery flag in para on boot so Reboot System works like
+# stock recovery (flag verified live in para, stock clears it).
+if [ "$STAGE" -ge 12 ]; then
+  python3 - "$BOARD" "$INIT" <<'PYEOF'
+import re, sys
+board, init = sys.argv[1], sys.argv[2]
+txt = open(board).read()
+if not re.search(r'^TW_CRYPTO_USE_SYSTEM_VOLD\s*[:?]?=', txt, flags=re.M):
+    txt += '\nTW_CRYPTO_USE_SYSTEM_VOLD := true\n'
+open(board, 'w').write(txt)
+txt = open(init).read()
+if 'cph2269-stage12-para' not in txt:
+    txt += '''
+# cph2269-stage12-para
+on boot
+    exec u:r:recovery:s0 root root -- /system/bin/sh -c "dd if=/dev/zero of=/dev/block/by-name/para bs=4096 count=1 2>/dev/null; sync"
+'''
+open(init, 'w').write(txt)
+print('stage12: system vold + para clear applied')
 PYEOF
 fi
 
