@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..14, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..15, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -457,6 +457,19 @@ fi
 # keep tee/soter from stage13 as the decrypt fix under test.
 if [ "$STAGE" -ge 14 ]; then
   sed -i '/^TW_CRYPTO_USE_SYSTEM_VOLD/d' "$BOARD"
+fi
+
+# --- Stage 15: hidl memory libs for tee/soter (2026-12-19) -----------
+# Stage14 live diag: tee-1-1/soter-1-0 restarting, CANNOT LINK
+# libhidlmemory.so, then android.hidl.allocator/memory/token chain.
+# Verified live by copying from stock system lib64 until linking
+# succeeded. Blobs in patches/stage15-blobs/lib64, copied to both
+# system/lib64 and system/vendor/lib64.
+if [ "$STAGE" -ge 15 ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  mkdir -p "$ROOT/system/lib64" "$ROOT/system/vendor/lib64"
+  cp -f "$SCRIPT_DIR/stage15-blobs/lib64/"* "$ROOT/system/lib64/"
+  cp -f "$SCRIPT_DIR/stage15-blobs/lib64/"* "$ROOT/system/vendor/lib64/"
 fi
 
 echo "CPH2269 stage $STAGE: done"
