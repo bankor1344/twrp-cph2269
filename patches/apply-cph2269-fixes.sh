@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..7, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..8, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -250,6 +250,27 @@ PYEOF
            "$ROOT/system/etc/vintf/manifest.xml"; do
     [ -f "$f" ] || { echo "ERROR: stage 7 needs $f" >&2; exit 1; }
   done
+fi
+
+# --- Stage 8: stock security patch level (2026-12-19) ------------------
+# Stage 7 device test: vendor mounts, decrypt still fails with every
+# HAL running. BoardConfig used the common TWRP trick SPL 2099-12-31;
+# Trustonic keymaster on MTK can refuse to unwrap the metadata key
+# when recovery SPL does not match the SPL the key was created with
+# (prepdecrypt on other devices rewrites props to stock values).
+# Stock A.05 SPL confirmed on device: 5 August 2021.
+if [ "$STAGE" -ge 8 ]; then
+  python3 - "$BOARD" <<'PYEOF'
+import re, sys
+board = sys.argv[1]
+txt = open(board).read()
+txt = re.sub(r'^PLATFORM_SECURITY_PATCH\s*:=.*$',
+             'PLATFORM_SECURITY_PATCH := 2021-08-05', txt, flags=re.M)
+txt = re.sub(r'^VENDOR_SECURITY_PATCH\s*:=.*$',
+             'VENDOR_SECURITY_PATCH := 2021-08-05', txt, flags=re.M)
+open(board, 'w').write(txt)
+print('stage8: SPL set to stock 2021-08-05')
+PYEOF
 fi
 
 echo "CPH2269 stage $STAGE: done"

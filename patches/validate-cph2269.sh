@@ -12,8 +12,8 @@ set -euo pipefail
 DT="${1:-twrp/device/oppo/CPH2269}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..7, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..8, got '$STAGE'" >&2; exit 1 ;;
 esac
 fail() { echo "VALIDATION FAILED (stage $STAGE): $*" >&2; exit 1; }
 
@@ -67,6 +67,10 @@ if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
       fail "stage 7 service still points at /vendor"
     fi
     [ -f "$DT/recovery/root/system/etc/vintf/manifest.xml" ] || fail "stage 7 needs system VINTF manifest"
+  fi
+  if [ "$STAGE" -ge 8 ]; then
+    grep -qE '^PLATFORM_SECURITY_PATCH := 2021-08-05' "$DT/BoardConfig.mk" || fail "stage 8 needs stock SPL"
+    grep -qE '^VENDOR_SECURITY_PATCH := 2021-08-05' "$DT/BoardConfig.mk" || fail "stage 8 needs stock vendor SPL"
   fi
 else
   grep -qE '^/vendor[[:space:]]+erofs[[:space:]]+vendor[[:space:]]+flags=.*logical' "$DT/recovery.fstab" || fail "stage 3-4 needs erofs /vendor logical"
