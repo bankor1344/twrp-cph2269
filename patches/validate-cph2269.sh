@@ -85,8 +85,10 @@ if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
     grep -q '^service keystore ' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 11 needs keystore service"
   fi
   if [ "$STAGE" -ge 12 ]; then
-    grep -q '^TW_CRYPTO_USE_SYSTEM_VOLD := true' "$DT/BoardConfig.mk" || fail "stage 12 needs system vold"
     grep -q 'cph2269-stage12-para' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 12 needs para clear"
+  fi
+  if [ "$STAGE" -ge 14 ]; then
+    grep -q '^TW_CRYPTO_USE_SYSTEM_VOLD' "$DT/BoardConfig.mk" && fail "stage 14 must not use system vold"
   fi
   if [ "$STAGE" -ge 13 ]; then
     grep -q '^service tee-1-1 ' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 13 needs tee service"
