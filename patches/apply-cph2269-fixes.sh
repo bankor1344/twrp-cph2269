@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..17, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..18, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -495,7 +495,7 @@ fi
 # --- Stage 16: keymaster attestation + soter lib (2026-12-19) --------
 # Stage15: every HAL running, metadata still error. Remaining missing
 # stock service: keymaster_attestation-1-1, plus vendor.qti soter lib.
-if [ "$STAGE" -ge 16 ]; then
+if [ "$STAGE" -ge 16 ] && [ "$STAGE" -le 17 ]; then
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   mkdir -p "$ROOT/system/vendor/bin/hw" "$ROOT/system/vendor/lib64" "$ROOT/system/lib64"
   cp -f "$SCRIPT_DIR/stage16-blobs/hw/"* "$ROOT/system/vendor/bin/hw/"
@@ -522,7 +522,7 @@ fi
 # Deep audit: metadata unwrap error, no vold/prepdecrypt in ramdisk,
 # kmsetkey trustonic missing. Bundle stock vold, libkeystore-engine,
 # kmsetkey libs, crypto.ready prop, metadata flags.
-if [ "$STAGE" -ge 17 ]; then
+if [ "$STAGE" -eq 17 ]; then
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   mkdir -p "$ROOT/system/bin" "$ROOT/system/lib64" "$ROOT/system/vendor/lib64/hw" "$ROOT/system/vendor/lib64"
   cp -f "$SCRIPT_DIR/stage17-blobs/bin/vold" "$ROOT/system/bin/vold"
@@ -546,6 +546,38 @@ service vold /system/bin/vold
 on property:init.svc.hwservicemanager=running
     setprop crypto.ready 1
     start vold
+EOF
+  fi
+fi
+
+# --- Stage 18: fix ReadDefaultFstab() + clean Stage 15 base (2026-12-19) ---
+# Root causes verified live on CPH2269 (498STCONNZ7T7S65):
+#  * Stage 17 hung at Oppo logo: overwrote TWRP core /system/lib64/ libs
+#    (libsysutils.so, libhardware_legacy.so, libdiskconfig.so, etc.) and
+#    launched stock /system/bin/vold as u:r:recovery:s0. Stage 18 builds
+#    cleanly on Stage 15 (which boots to TWRP with all HALs running).
+#  * Stage 15 recovery.log showed:
+#      I:failed to read default fstab
+#      I:Successfully decrypted metadata encrypted data partition with new block device: 'error'
+#    In twrp-11 crypto/fscrypt/MetadataCrypt.cpp, ReadDefaultFstab()
+#    returning false makes fscrypt_mount_metadata_encrypted() return -1,
+#    which casts to bool true and leaves crypto_blkdev as 'error' before
+#    Keymaster is ever called!
+# Fix: ship stock fs_mgr-format fstab.mt6765 at both /fstab.mt6765 and
+# /system/etc/fstab.mt6765 (never covered by /vendor mount), and set
+# ro.crypto.dm_default_key.options_format.version=2 / first_api_level=30.
+if [ "$STAGE" -ge 18 ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  mkdir -p "$ROOT/system/etc"
+  cp -f "$SCRIPT_DIR/stage18-fstab/fstab.mt6765" "$ROOT/fstab.mt6765"
+  cp -f "$SCRIPT_DIR/stage18-fstab/fstab.mt6765" "$ROOT/system/etc/fstab.mt6765"
+  if ! grep -q 'cph2269-stage18-default-fstab' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
+
+# cph2269-stage18-default-fstab
+on init
+    setprop ro.product.first_api_level 30
+    setprop ro.crypto.dm_default_key.options_format.version 2
 EOF
   fi
 fi
