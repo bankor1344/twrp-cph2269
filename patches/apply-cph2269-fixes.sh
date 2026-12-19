@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..9, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..10, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -299,6 +299,56 @@ if not any(l.startswith('/data') and ' ext4 ' in l for l in lines):
     lines.append('/data ext4 /dev/block/by-name/userdata flags=display="Data";backup=1')
     open(fstab, 'w').write('\n'.join(lines) + '\n')
 print('stage9: init paths fixed, ext4 data fallback added')
+PYEOF
+fi
+
+# --- Stage 10: metadata encryption bundle (2026-12-19) ----------------
+# Stage9 live diag: every HAL running, SPL correct, metadata key
+# unwrap still returns error. Bundle everything known at once instead
+# of one variable per build:
+# 1. fstab /data gets metadata_encryption=aes-256-xts flag (stock
+#    vold does not need it, TWRP reads it to drive metadata decrypt).
+# 2. BoardConfig crypto flags asserted present.
+# 3. ro.crypto.metadata.enabled=true set on init.
+# 4. HAL chain (re)started when hwservicemanager is running, so
+#    registration cannot race the service manager.
+if [ "$STAGE" -ge 10 ]; then
+  python3 - "$FSTAB" "$BOARD" "$INIT" <<'PYEOF'
+import re, sys
+fstab, board, init = sys.argv[1], sys.argv[2], sys.argv[3]
+out = []
+for line in open(fstab).read().splitlines():
+    if line.startswith('/data') and ' f2fs ' in line and 'metadata_encryption=' not in line:
+        line = line.replace('keydirectory=/metadata/vold/metadata_encryption',
+                            'metadata_encryption=aes-256-xts;keydirectory=/metadata/vold/metadata_encryption')
+    out.append(line)
+open(fstab, 'w').write('\n'.join(out) + '\n')
+txt = open(board).read()
+for flag in ['TW_INCLUDE_CRYPTO := true',
+             'TW_INCLUDE_CRYPTO_FBE := true',
+             'TW_INCLUDE_FBE_METADATA_DECRYPT := true',
+             'BOARD_USES_METADATA_PARTITION := true',
+             'TW_USE_FSCRYPT_POLICY := 2']:
+    name = flag.split(' ')[0]
+    if not re.search(r'^' + name + r'\s*[:?]?=', txt, flags=re.M):
+        txt += '\n' + flag + '\n'
+open(board, 'w').write(txt)
+txt = open(init).read()
+if 'cph2269-stage10-metadata' not in txt:
+    txt += '''
+# cph2269-stage10-metadata
+on init
+    setprop ro.crypto.metadata.enabled true
+
+on property:init.svc.hwservicemanager=running
+    start mobicore
+    start keymaster-4-0
+    start vendor.gatekeeper-1-0
+    start hal_cryptoeng_oppo
+    start gatekeeperd
+'''
+open(init, 'w').write(txt)
+print('stage10: metadata bundle applied')
 PYEOF
 fi
 
