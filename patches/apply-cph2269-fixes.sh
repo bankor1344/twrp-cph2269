@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..20, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..21, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -48,8 +48,10 @@ echo "CPH2269 stage $STAGE: applying to $DEVICE_DIR"
 # rewrite it again.
 if [ "$STAGE" -ge 19 ] && grep -q 'first_stage_mount' "$FSTAB"; then
   if [ "$STAGE" -lt 20 ] || grep -q 'cph2269-stage20-mtp-logcat' "$INIT"; then
-    echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
-    exit 0
+    if [ "$STAGE" -lt 21 ] || grep -q 'cph2269-stage21-keyring-mtp' "$INIT"; then
+      echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
+      exit 0
+    fi
   fi
 fi
 # Build-required at every stage: mkbootimg needs a non-empty DTB
@@ -668,6 +670,30 @@ on property:sys.usb.ffs.ready=1 && property:sys.usb.config=mtp,adb && property:s
     symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
     write /config/usb_gadget/g1/UDC ${sys.usb.controller}
     setprop sys.usb.state ${sys.usb.config}
+EOF
+  fi
+fi
+
+# --- Stage 21: install_keyring (FBE fix) + move mtp.gs0 to on boot -----
+# Stage 20 live logcat proved Keymaster 4.0 + metadata (/dev/block/dm-13)
+# + FBE key install ALL succeeded:
+#   Installed fscrypt key with ref cfbf5d449c21332e862b78335c9b9b38 to /data
+# and failed ONLY on:
+#   Unable to find device keyring: Required key not available
+# because install_keyring was never called (/proc/keys: _ses empty).
+# Also mkdir mtp.gs0 ran in on init before configfs was mounted; moving
+# it to on boot creates /dev/mtp_usb (verified live on kernel).
+if [ "$STAGE" -ge 21 ]; then
+  if ! grep -q 'cph2269-stage21-keyring-mtp' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
+
+# cph2269-stage21-keyring-mtp (fix fscrypt session keyring + configfs MTP timing)
+on init
+    install_keyring
+
+on boot
+    mkdir /config/usb_gadget/g1/functions/mtp.gs0 0770 shell shell
+    write /config/usb_gadget/g1/functions/mtp.gs0/os_desc/interface.MTP/compatible_id "MTP"
 EOF
   fi
 fi
