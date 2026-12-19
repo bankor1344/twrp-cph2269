@@ -1,6 +1,9 @@
-# TWRP for OPPO A16 (CPH2269)
+# TWRP `3.7.0_11-BANKOR` for OPPO A16 (CPH2269)
 
-Custom **TWRP 3.7.0 (`twrp-11`)** device tree, staged patches, dan workflow **GitHub Actions** untuk **OPPO A16 (`CPH2269` / `oppo6765` / `mt6765`)**.
+Custom **TWRP `3.7.0_11-BANKOR`** (`twrp-11`) device tree, staged patches, dan workflow **GitHub Actions** untuk **OPPO A16 (`CPH2269` / `oppo6765` / `mt6765`)**.
+
+> **Download langsung (tanpa login / tanpa run workflow):**  
+> [Releases → `v1.0-BANKOR`](https://github.com/bankor1344/twrp-cph2269/releases/tag/v1.0-BANKOR) (`recovery.img` + `recovery.img.sha256`)
 
 ---
 
@@ -30,11 +33,13 @@ Custom **TWRP 3.7.0 (`twrp-11`)** device tree, staged patches, dan workflow **Gi
 | Android normal tetap boot | ✅ Jalan | Tidak merusak `/data` maupun `/metadata` |
 | Decrypt `/metadata` (`/dev/block/dm-13`) & mount `/data` | ✅ Jalan | Dual-fstab (Stage 19) + Trustonic Keymaster 4.0 |
 | `fscrypt` session keyring & load DE keys | ✅ Jalan | `install_keyring` (Stage 21) |
-| Decrypt FBE User 0 (PIN/Password/Tanpa Password) | 🧪 Diuji di Stage 22 | `*.tlbin`/`*.tabin` di `/system/app/mcRegistry/` + `service keystore_auth` |
+| Decrypt FBE User 0 (PIN/Password/Tanpa Password) | ✅ Jalan | Terverifikasi live (Stage 22/23/24): `*.tlbin`/`*.tabin` di `/system/app/mcRegistry/`, `keystore_auth`, `keystore /tmp/misc/keystore` |
 | USB ADB | ✅ Jalan | ConfigFS `musb-hdrc` |
-| USB MTP (`mtp.gs0`) | 🧪 Diuji di Stage 21/22 | Aktif di HP (`0x22d9:0x2765`); driver Windows / VID-PID universal dirapikan di tahap final |
-| Backup & Restore | ✅ Backup jalan | Halaman `restore_keymaster` di tema bawaan tampak kosong (hanya *Swipe to Continue*) — akan dirapikan |
+| USB MTP (`mtp.gs0`) | ✅ Jalan | ConfigFS `mtp.gs0`, VID/PID universal `0x18d1:0x4ee1` / `0x4ee2` (plug-and-play Windows) |
+| Install & Internal Storage | ✅ Jalan | Semua file & folder `/data/media/0/` tampil normal setelah decrypt |
+| Backup & Restore | ✅ Jalan | Halaman `restore_keymaster` di tema bawaan tampak kosong (cukup geser *Swipe to Continue*) |
 | `logd` / `logcat` | ✅ Jalan | Aktif sejak Stage 20 (`TWRP_INCLUDE_LOGCAT := true`) |
+| Branding build | ✅ Jalan | `TW_DEVICE_VERSION := BANKOR` → tampil **`3.7.0_11-BANKOR`** |
 
 ---
 
@@ -52,6 +57,8 @@ Seluruh perubahan diterapkan secara bertahap lewat [`patches/apply-cph2269-fixes
 | `20` | ConfigFS MTP (`mtp.gs0`, Oppo VID/PID `0x22d9:0x2765`) + `TWRP_INCLUDE_LOGCAT := true` & `TARGET_USES_LOGD := true` |
 | `21` | `install_keyring` di `on init` (fix `Unable to find device keyring` → 3 kunci `fscrypt` terpasang) + pindah `mkdir mtp.gs0` ke `on boot` (`/dev/mtp_usb` aktif) |
 | `22` | Salin `*.tlbin`/`*.tabin` ke `/system/app/mcRegistry/` (fix `TlcTeeGatekeeper` `mcOpenSession 0x10`), tambah `service keystore_auth`, tambah `libMcTeeSoter.so` |
+| `23` | **Fix `service keystore` → `/tmp/misc/keystore`** (full FBE decrypt `User 0 Decrypted Successfully`), MTP universal `0x18d1:0x4ee1`/`0x4ee2`, hentikan spam `soter-1-0` |
+| `24` | Branding final **`TW_DEVICE_VERSION := BANKOR`** (`3.7.0_11-BANKOR`) |
 
 ---
 
