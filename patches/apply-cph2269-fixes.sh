@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..15, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..16, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -488,6 +488,32 @@ service hidl_memory /system/bin/hw/android.hidl.allocator@1.0-service
 
 on property:init.svc.hwservicemanager=running
     start hidl_memory
+EOF
+  fi
+fi
+
+# --- Stage 16: keymaster attestation + soter lib (2026-12-19) --------
+# Stage15: every HAL running, metadata still error. Remaining missing
+# stock service: keymaster_attestation-1-1, plus vendor.qti soter lib.
+if [ "$STAGE" -ge 16 ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  mkdir -p "$ROOT/system/vendor/bin/hw" "$ROOT/system/vendor/lib64" "$ROOT/system/lib64"
+  cp -f "$SCRIPT_DIR/stage16-blobs/hw/"* "$ROOT/system/vendor/bin/hw/"
+  chmod 755 "$ROOT/system/vendor/bin/hw/vendor.mediatek.hardware.keymaster_attestation@1.1-service"
+  cp -f "$SCRIPT_DIR/stage16-blobs/lib64/"* "$ROOT/system/vendor/lib64/"
+  cp -f "$SCRIPT_DIR/stage16-blobs/lib64/"* "$ROOT/system/lib64/"
+  if ! grep -q 'cph2269-stage16-attest' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
+
+# cph2269-stage16-attest (stock keymaster attestation service)
+service keymaster_attestation-1-1 /system/vendor/bin/hw/vendor.mediatek.hardware.keymaster_attestation@1.1-service
+    seclabel u:r:recovery:s0
+    user system
+    group system
+    disabled
+
+on property:init.svc.mobicore=running
+    start keymaster_attestation-1-1
 EOF
   fi
 fi
