@@ -12,8 +12,8 @@ set -euo pipefail
 DT="${1:-twrp/device/oppo/CPH2269}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..21, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..22, got '$STAGE'" >&2; exit 1 ;;
 esac
 fail() { echo "VALIDATION FAILED (stage $STAGE): $*" >&2; exit 1; }
 
@@ -114,6 +114,10 @@ if [ "$STAGE" -lt 3 ] || [ "$STAGE" -ge 5 ]; then
   if [ "$STAGE" -ge 21 ]; then
     grep -q 'cph2269-stage21-keyring-mtp' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 21 needs keyring+mtp block"
     grep -q 'install_keyring' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 21 needs install_keyring"
+  fi
+  if [ "$STAGE" -ge 22 ]; then
+    [ -f "$DT/recovery/root/system/app/mcRegistry/07061000000000000000000000000000.tlbin" ] || fail "stage 22 needs Gatekeeper tlbin in /system/app/mcRegistry"
+    grep -q 'service keystore_auth /system/bin/keystore_auth' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 22 needs keystore_auth service"
   fi
   if [ "$STAGE" -ge 13 ]; then
     grep -q '^service tee-1-1 ' "$DT/recovery/root/init.recovery.mt6765.rc" || fail "stage 13 needs tee service"

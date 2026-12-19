@@ -31,8 +31,8 @@ set -euo pipefail
 DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
-  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..21, got '$STAGE'" >&2; exit 1 ;;
+  1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22) ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..22, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -49,8 +49,10 @@ echo "CPH2269 stage $STAGE: applying to $DEVICE_DIR"
 if [ "$STAGE" -ge 19 ] && grep -q 'first_stage_mount' "$FSTAB"; then
   if [ "$STAGE" -lt 20 ] || grep -q 'cph2269-stage20-mtp-logcat' "$INIT"; then
     if [ "$STAGE" -lt 21 ] || grep -q 'cph2269-stage21-keyring-mtp' "$INIT"; then
-      echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
-      exit 0
+      if [ "$STAGE" -lt 22 ] || grep -q 'cph2269-stage22-keystore-auth' "$INIT"; then
+        echo "CPH2269 stage $STAGE: already applied (dual-fstab in place), done."
+        exit 0
+      fi
     fi
   fi
 fi
@@ -694,6 +696,38 @@ on init
 on boot
     mkdir /config/usb_gadget/g1/functions/mtp.gs0 0770 shell shell
     write /config/usb_gadget/g1/functions/mtp.gs0/os_desc/interface.MTP/compatible_id "MTP"
+EOF
+  fi
+fi
+
+# --- Stage 22: trustlets in /system/app/mcRegistry + keystore_auth -----
+# Stage 21 live logcat proved BOTH remaining issues down to the exact line:
+#  1) TeeMcDaemon: Cannot open trustlet /data/vendor/mcRegistry/07061000...tlbin
+#     and TlcTeeGatekeeper: mcOpenSession returned error=0x10.
+#     mcDriverDaemon searches /system/app/mcRegistry (never covered by /vendor).
+#     Verified live: copying *.tlbin and *.tabin to /system/app/mcRegistry made
+#     tlTeeGatekeeper TA 100.258 open and verify PIN cleanly!
+#  2) init: Could not find 'keystore_auth' for ctl.start from /system/bin/recovery.
+#     /system/bin/keystore_auth already exists in twrp-11; declare its service.
+# Also copy libMcTeeSoter.so into /system/lib64 so soter-1-0 stops restarting.
+if [ "$STAGE" -ge 22 ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  mkdir -p "$ROOT/system/app/mcRegistry" "$ROOT/system/lib64"
+  cp -f "$ROOT/system/vendor/app/mcRegistry/"*.tlbin "$ROOT/system/app/mcRegistry/" 2>/dev/null || true
+  cp -f "$ROOT/system/vendor/app/mcRegistry/"*.tabin "$ROOT/system/app/mcRegistry/" 2>/dev/null || true
+  if [ -f "$SCRIPT_DIR/stage13-blobs/lib64/libMcTeeSoter.so" ]; then
+    cp -f "$SCRIPT_DIR/stage13-blobs/lib64/libMcTeeSoter.so" "$ROOT/system/lib64/"
+  fi
+  if ! grep -q 'cph2269-stage22-keystore-auth' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
+
+# cph2269-stage22-keystore-auth (required by TWRP FBE PIN/password decrypt)
+service keystore_auth /system/bin/keystore_auth
+    oneshot
+    user system
+    group root
+    disabled
+    seclabel u:r:recovery:s0
 EOF
   fi
 fi
