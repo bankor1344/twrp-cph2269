@@ -32,7 +32,7 @@ DEVICE_DIR="${1:?usage: apply-cph2269-fixes.sh <device-dir>}"
 STAGE="${CPH2269_STAGE:-1}"
 case "$STAGE" in
   1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16) ;;
-  *) echo "ERROR: CPH2269_STAGE must be 1..16, got '$STAGE'" >&2; exit 1 ;;
+  *) echo "ERROR: CPH2269_STAGE must be 1..17, got '$STAGE'" >&2; exit 1 ;;
 esac
 
 BOARD="$DEVICE_DIR/BoardConfig.mk"
@@ -514,6 +514,38 @@ service keymaster_attestation-1-1 /system/vendor/bin/hw/vendor.mediatek.hardware
 
 on property:init.svc.mobicore=running
     start keymaster_attestation-1-1
+EOF
+  fi
+fi
+
+# --- Stage 17: vold + kmsetkey bundle (2026-12-19) ------------------
+# Deep audit: metadata unwrap error, no vold/prepdecrypt in ramdisk,
+# kmsetkey trustonic missing. Bundle stock vold, libkeystore-engine,
+# kmsetkey libs, crypto.ready prop, metadata flags.
+if [ "$STAGE" -ge 17 ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  mkdir -p "$ROOT/system/bin" "$ROOT/system/lib64" "$ROOT/system/vendor/lib64/hw" "$ROOT/system/vendor/lib64"
+  cp -f "$SCRIPT_DIR/stage17-blobs/bin/vold" "$ROOT/system/bin/vold"
+  chmod 755 "$ROOT/system/bin/vold"
+  cp -f "$SCRIPT_DIR/stage17-blobs/lib64/"* "$ROOT/system/lib64/"
+  cp -f "$SCRIPT_DIR/stage17-blobs/lib64/"* "$ROOT/system/vendor/lib64/"
+  cp -f "$SCRIPT_DIR/stage17-blobs/hw/"* "$ROOT/system/vendor/lib64/hw/"
+  for flag in 'BOARD_USES_METADATA_PARTITION := true' 'BOARD_OWNS_METADATA_PARTITION := true' 'TARGET_HW_DISK_ENCRYPTION := true'; do
+    grep -q "^${flag%% *}" "$BOARD" || echo "$flag" >> "$BOARD"
+  done
+  if ! grep -q 'cph2269-stage17-vold' "$INIT"; then
+    cat >> "$INIT" <<'EOF'
+
+# cph2269-stage17-vold (stock vold + crypto.ready)
+service vold /system/bin/vold
+    seclabel u:r:recovery:s0
+    user root
+    group root system
+    disabled
+
+on property:init.svc.hwservicemanager=running
+    setprop crypto.ready 1
+    start vold
 EOF
   fi
 fi
